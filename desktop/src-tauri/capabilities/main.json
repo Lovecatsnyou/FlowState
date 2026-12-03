@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "Grants access to application information in the local FlowState window.",
+  "description": "Grants access to application information and database status in the local FlowState window.",
   "windows": ["main"],
-  "permissions": ["allow-get-app-info"]
+  "permissions": ["allow-get-app-info", "allow-get-database-status"]
 }

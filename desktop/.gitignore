@@ -4,3 +4,11 @@
 .env*
 *.local
 *.log
+
+# Local SQLite databases and sidecar files
+*.sqlite
+*.sqlite3
+*.db
+*.sqlite-*
+*.sqlite3-*
+*.db-*

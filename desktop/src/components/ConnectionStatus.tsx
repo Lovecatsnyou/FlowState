@@ -11,7 +11,7 @@ interface ConnectionStatusProps {
 
 export function ConnectionStatus({ status, onRetry }: ConnectionStatusProps) {
   return (
-    <footer className="connection">
+    <div className="connection">
       <p className="connection__status" data-status={status} role="status">
         <span className="connection__dot" aria-hidden="true" />
         {labels[status]}
@@ -21,6 +21,6 @@ export function ConnectionStatus({ status, onRetry }: ConnectionStatusProps) {
           Повторить
         </button>
       )}
-    </footer>
+    </div>
   );
 }

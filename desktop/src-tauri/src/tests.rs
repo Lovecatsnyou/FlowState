@@ -1,3 +1,5 @@
+use std::{fs, path::Path};
+
 use serde_json::{Value, json};
 use tauri::{
     WebviewWindowBuilder,
@@ -6,10 +8,17 @@ use tauri::{
     webview::InvokeRequest,
 };
 
-use super::with_commands;
+use tempfile::tempdir;
 
-fn request_app_info(remote_origin: bool) -> Result<Value, Value> {
-    let app = with_commands(mock_builder())
+use super::{commands::database_status::DatabaseState, with_commands};
+use crate::database;
+
+fn request(command: &str, data_dir: Option<&Path>, remote_origin: bool) -> Result<Value, Value> {
+    let mut builder = with_commands(mock_builder());
+    if let Some(path) = data_dir {
+        builder = builder.manage(DatabaseState::start(Ok(path.to_path_buf())));
+    }
+    let app = builder
         .build(tauri::generate_context!())
         .expect("FlowState test app should build");
     let main_window = app
@@ -33,7 +42,7 @@ fn request_app_info(remote_origin: bool) -> Result<Value, Value> {
     get_ipc_response(
         &window,
         InvokeRequest {
-            cmd: "get_app_info".into(),
+            cmd: command.into(),
             callback: CallbackFn(0),
             error: CallbackFn(1),
             url,
@@ -52,7 +61,7 @@ fn app_info_returns_the_configured_identity_and_platform_over_ipc() {
         .clone();
 
     assert_eq!(
-        request_app_info(false),
+        request("get_app_info", None, false),
         Ok(json!({
             "name": "FlowState",
             "version": version,
@@ -64,5 +73,58 @@ fn app_info_returns_the_configured_identity_and_platform_over_ipc() {
 
 #[test]
 fn app_info_rejects_an_ipc_request_from_a_remote_origin() {
-    assert!(request_app_info(true).is_err());
+    assert!(request("get_app_info", None, true).is_err());
+}
+
+#[test]
+fn database_status_returns_ready_after_real_initialization() {
+    let directory = tempdir().unwrap();
+    assert_eq!(
+        request("get_database_status", Some(directory.path()), false),
+        Ok(json!({
+            "storage": "sqlite",
+            "state": "ready",
+            "schemaVersion": 1,
+        }))
+    );
+    assert!(directory.path().join("storage/flowstate.sqlite3").is_file());
+}
+
+#[test]
+fn database_status_reports_open_errors_without_paths() {
+    let directory = tempdir().unwrap();
+    fs::create_dir_all(directory.path().join("storage/flowstate.sqlite3")).unwrap();
+    assert_eq!(
+        request("get_database_status", Some(directory.path()), false),
+        Ok(json!({
+            "storage": "sqlite",
+            "state": "error",
+            "schemaVersion": null,
+            "error": "storage_unavailable",
+        }))
+    );
+}
+
+#[test]
+fn database_status_reports_an_incompatible_schema_version() {
+    let directory = tempdir().unwrap();
+    database::initialize(directory.path()).unwrap();
+    let database =
+        rusqlite::Connection::open(directory.path().join("storage/flowstate.sqlite3")).unwrap();
+    database.pragma_update(None, "user_version", 2).unwrap();
+    drop(database);
+    assert_eq!(
+        request("get_database_status", Some(directory.path()), false),
+        Ok(json!({
+            "storage": "sqlite",
+            "state": "error",
+            "schemaVersion": 2,
+            "error": "incompatible_schema",
+        }))
+    );
+}
+
+#[test]
+fn database_status_rejects_an_ipc_request_from_a_remote_origin() {
+    assert!(request("get_database_status", None, true).is_err());
 }

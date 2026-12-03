@@ -64,6 +64,11 @@ body {
   font-size: 0.9rem;
 }
 
+.app-card__connections {
+  display: grid;
+  gap: 8px;
+}
+
 .connection {
   display: flex;
   align-items: center;

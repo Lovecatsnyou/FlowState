@@ -1,0 +1,16 @@
+[package]
+name = "flowstate-desktop"
+version = "0.1.0"
+description = "FlowState Desktop Edition"
+edition = "2024"
+rust-version = "1.92"
+
+[lib]
+name = "flowstate_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+tauri = "2"

@@ -9,6 +9,11 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
     builder.invoke_handler(tauri::generate_handler![
         commands::app_info::get_app_info,
         commands::database_status::get_database_status,
+        commands::tasks::create_task,
+        commands::tasks::list_tasks,
+        commands::tasks::get_task,
+        commands::tasks::update_task,
+        commands::tasks::delete_task,
     ])
 }
 

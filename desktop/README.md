@@ -1,0 +1,58 @@
+# FlowState Desktop Edition
+
+Стартовое окно показывает версию FlowState, ОС и архитектуру, полученные от Rust через Tauri IPC. Проект в `desktop/` использует собственные зависимости npm и Cargo. После сборки приложение открывается в системном окне и загружает встроенный интерфейс.
+
+## Требования
+
+- Node.js 22.12+ или 24 LTS с npm. Vite также поддерживает Node.js 20.19+.
+- Стабильный Rust 1.92+ с Cargo, rustfmt и Clippy. В окружении с rustup установите компоненты командой `rustup component add rustfmt clippy`.
+- На Linux нужны библиотеки WebKitGTK 4.1 и GTK 3, C-компилятор, `pkg-config` и графический сеанс для ручной проверки.
+- На Windows нужны [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) с компонентом «Разработка классических приложений на C++», MSVC-версия Rust и [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+
+### Fedora
+
+```bash
+sudo dnf install webkit2gtk4.1-devel gtk3-devel openssl-devel curl wget file \
+  libappindicator-gtk3-devel librsvg2-devel libxdo-devel gcc gcc-c++ make pkgconf-pkg-config
+```
+
+Команды для других дистрибутивов, детали подготовки Windows и инструкции по установке Rust приведены в [требованиях Tauri](https://v2.tauri.app/start/prerequisites/).
+
+## Установка и запуск
+
+Из корня репозитория выполните:
+
+```bash
+cd desktop
+npm ci
+npm run tauri dev
+```
+
+Tauri запускает Vite на `127.0.0.1:1420` и открывает окно FlowState. При запуске ожидаются версия `0.1.0`, текущая ОС, архитектура сборки и статус «Rust подключён». Для проверки состояния ошибки можно запустить `npm run dev` и открыть адрес Vite в обычном браузере. В таком окружении Tauri IPC недоступен и экран предложит повторить запрос.
+
+## Сборка
+
+Из `desktop/`:
+
+```bash
+npm run build
+npm run tauri build
+```
+
+Первая команда проверяет TypeScript и создаёт `dist/`. Вторая компилирует Rust со встроенным интерфейсом и формирует пакеты для текущей ОС в `src-tauri/target/release/bundle/`. Для проверки одного формата используйте, например, `npm run tauri build -- --bundles deb` на Linux или `npm run tauri build -- --bundles nsis` на Windows.
+
+## Проверки
+
+```bash
+cd src-tauri
+cargo fmt --check
+cargo check --locked
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
+
+В тестах Tauri направляет запрос через зарегистрированный IPC-обработчик. Тесты сверяют поля ответа и отказ для удалённого источника. Проверка системного окна выполняется через `npm run tauri dev`.
+
+## Ограничения
+
+В FLOW-27 входит экран информации о приложении. Хранение данных, учётная запись, задачи, календарь и синхронизация запланированы отдельно. Windows и Linux входят в целевые платформы. Сборка macOS, подпись, публикация релизов и автоматизация GitHub Actions запланированы в [дорожной карте](docs/ROADMAP.md).

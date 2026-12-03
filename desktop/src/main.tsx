@@ -1,11 +1,10 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { HomePage } from "./pages/HomePage";
+import "./styles.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <main>
-      <h1>FlowState</h1>
-      <p>Desktop Edition</p>
-    </main>
+    <HomePage />
   </StrictMode>,
 );

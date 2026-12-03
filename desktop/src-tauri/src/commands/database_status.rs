@@ -89,16 +89,31 @@ enum Initialization {
     Complete(DatabaseStatus),
 }
 
-pub(crate) struct DatabaseState(Mutex<Initialization>);
+pub(crate) struct DatabaseState {
+    data_dir: Option<PathBuf>,
+    initialization: Mutex<Initialization>,
+}
 
 impl DatabaseState {
     pub(crate) fn start(data_dir: tauri::Result<PathBuf>) -> Self {
+        let path = data_dir.as_ref().ok().cloned();
         let task = spawn_blocking(move || DatabaseStatus::initialize(data_dir));
-        Self(Mutex::new(Initialization::Opening(task)))
+        Self {
+            data_dir: path,
+            initialization: Mutex::new(Initialization::Opening(task)),
+        }
+    }
+
+    pub(crate) async fn ready_data_dir(&self) -> Option<PathBuf> {
+        if matches!(self.status().await.readiness, Readiness::Ready { .. }) {
+            self.data_dir.clone()
+        } else {
+            None
+        }
     }
 
     async fn status(&self) -> DatabaseStatus {
-        let mut initialization = self.0.lock().await;
+        let mut initialization = self.initialization.lock().await;
         match &mut *initialization {
             Initialization::Complete(status) => *status,
             Initialization::Opening(task) => {

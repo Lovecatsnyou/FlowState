@@ -1,10 +1,12 @@
 import { useRef, useState } from "react";
 import { Icon } from "../components/Icon";
 import { DeleteTaskDialog } from "../components/tasks/DeleteTaskDialog";
+import { TaskFilters } from "../components/tasks/TaskFilters";
 import { TaskForm } from "../components/tasks/TaskForm";
 import { TaskList } from "../components/tasks/TaskList";
 import { TaskSummary } from "../components/tasks/TaskSummary";
-import type { Task, UpdateTaskInput } from "../domain/task";
+import { defaultTaskFilters, selectTasks } from "../domain/task-filters";
+import type { CreateTaskInput, Task, UpdateTaskInput } from "../domain/task";
 import type { TasksController } from "../hooks/useTasks";
 
 type TaskModal =
@@ -13,6 +15,8 @@ type TaskModal =
 
 export function TasksPage({ controller }: { controller: TasksController }) {
   const { tasks, loading, saving, error, reload, add, change, remove } = controller;
+  const [filters, setFilters] = useState(defaultTaskFilters);
+  const visibleTasks = tasks ? selectTasks(tasks, filters) : [];
   const [modal, setModal] = useState<TaskModal | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -25,6 +29,12 @@ export function TasksPage({ controller }: { controller: TasksController }) {
   function refresh() {
     setActionError(null);
     void reload();
+  }
+
+  async function create(input: CreateTaskInput) {
+    const result = await add(input);
+    if (result.ok) setFilters((current) => ({ ...defaultTaskFilters, sort: current.sort }));
+    return result;
   }
 
   async function saveInline(task: Task, input: UpdateTaskInput) {
@@ -50,6 +60,7 @@ export function TasksPage({ controller }: { controller: TasksController }) {
       </header>
 
       <TaskSummary tasks={error ? null : tasks} />
+      {tasks && tasks.length > 0 && !error && <TaskFilters value={filters} onChange={setFilters} />}
       {actionError && <p className="inline-error" role="alert">{actionError}</p>}
       {error ? (
         <div className="task-panel task-message" role="alert">
@@ -65,8 +76,15 @@ export function TasksPage({ controller }: { controller: TasksController }) {
           <h2>Пока нет задач</h2>
           <p>Создайте задачу, чтобы сохранить предмет, дедлайн и время на выполнение.</p>
         </div>
+      ) : visibleTasks.length === 0 ? (
+        <div className="task-panel task-message" role="status">
+          <span className="task-message__icon"><Icon name="search" /></span>
+          <h2>Задачи не найдены</h2>
+          <button type="button" className="button"
+            onClick={() => setFilters({ ...defaultTaskFilters, sort: filters.sort })}>Сбросить фильтры</button>
+        </div>
       ) : (
-        <TaskList tasks={tasks} disabled={saving}
+        <TaskList tasks={visibleTasks} disabled={saving}
           onEdit={(task, trigger) => openModal({ kind: "edit", task, trigger })}
           onDelete={(task, trigger) => openModal({ kind: "delete", task, trigger })}
           onChange={(task, input) => void saveInline(task, input)} />
@@ -77,7 +95,7 @@ export function TasksPage({ controller }: { controller: TasksController }) {
           onDismiss={() => setModal(null)} onDelete={() => remove(modal.task.id)} />
       ) : (
         <TaskForm task={modal.kind === "edit" ? modal.task : undefined} trigger={modal.trigger}
-          fallbackFocus={addButton} onDismiss={() => setModal(null)} onCreate={add} onUpdate={change} />
+          fallbackFocus={addButton} onDismiss={() => setModal(null)} onCreate={create} onUpdate={change} />
       ))}
     </section>
   );

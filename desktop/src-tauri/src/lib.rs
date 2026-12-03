@@ -9,3 +9,6 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("failed to run FlowState");
 }
+
+#[cfg(test)]
+mod tests;

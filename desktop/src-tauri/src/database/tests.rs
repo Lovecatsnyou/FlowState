@@ -1,0 +1,394 @@
+use std::{fs, path::Path, sync::Barrier, thread};
+
+use rusqlite::{Connection, Error, ErrorCode, params};
+use tempfile::tempdir;
+
+use super::{DatabaseError, connection, initialize, migrations::apply_migrations};
+
+const TASK_ID: &str = "c50a16ca-5f23-4f66-9c31-e9538dd40af0";
+const SECOND_PROFILE: &str = "46b2d42c-66dc-4e4b-ac5f-743481333732";
+const ACCOUNT_ID: &str = "9ba1c4ef-b85d-4c75-85c1-a146712ed5eb";
+const INSERT_TASK: &str = "INSERT INTO tasks
+    (profile_id, id, title, subject, deadline, estimated_minutes)
+    VALUES (?1, ?2, ?3, 'Математика', '2028-02-29', 60)";
+
+fn database_file(data_dir: &Path) -> std::path::PathBuf {
+    data_dir.join("storage").join("flowstate.sqlite3")
+}
+
+fn guest_id(connection: &Connection) -> String {
+    connection
+        .query_row("SELECT id FROM profiles", [], |row| row.get(0))
+        .unwrap()
+}
+
+fn add_task(connection: &Connection, profile_id: &str, title: &str) {
+    connection
+        .execute(INSERT_TASK, params![profile_id, TASK_ID, title])
+        .unwrap();
+}
+
+fn assert_constraint(error: Error) {
+    assert_eq!(
+        error.sqlite_error_code(),
+        Some(ErrorCode::ConstraintViolation),
+        "{error}"
+    );
+}
+
+#[test]
+fn creates_a_file_and_applies_the_initial_schema() {
+    let directory = tempdir().unwrap();
+    let data_dir = directory.path().join("app-data");
+    assert!(!data_dir.exists());
+
+    assert_eq!(initialize(&data_dir).unwrap(), 1);
+    assert!(database_file(&data_dir).is_file());
+
+    let database = connection::open(&data_dir).unwrap();
+    let version: u32 = database
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 1);
+
+    let mode: String = database
+        .pragma_query_value(None, "journal_mode", |row| row.get(0))
+        .unwrap();
+    assert_eq!(mode, "delete");
+    let busy_timeout: u32 = database
+        .pragma_query_value(None, "busy_timeout", |row| row.get(0))
+        .unwrap();
+    assert_eq!(busy_timeout, 5000);
+
+    let guest = guest_id(&database);
+    assert_eq!(guest.len(), 36);
+    assert_eq!(guest.as_bytes()[14], b'4');
+    assert!(b"89ab".contains(&guest.as_bytes()[19]));
+    let defaults: bool = database
+        .query_row(
+            "SELECT monday_minutes = 180 AND tuesday_minutes = 180
+                AND wednesday_minutes = 180 AND thursday_minutes = 180
+                AND friday_minutes = 180 AND saturday_minutes = 180
+                AND sunday_minutes = 180 FROM study_preferences WHERE profile_id = ?1",
+            [&guest],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(defaults);
+
+    let task_count: u32 = database
+        .query_row("SELECT count(*) FROM tasks", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(task_count, 0);
+}
+
+#[test]
+fn repeated_initialization_does_not_create_another_guest() {
+    let directory = tempdir().unwrap();
+    let path = directory.path();
+    initialize(path).unwrap();
+    let original_guest = guest_id(&connection::open(path).unwrap());
+
+    assert_eq!(initialize(path).unwrap(), 1);
+    let database = connection::open(path).unwrap();
+    let profile_count: u32 = database
+        .query_row("SELECT count(*) FROM profiles", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(profile_count, 1);
+    assert_eq!(guest_id(&database), original_guest);
+}
+
+#[test]
+fn reopens_tasks_and_preferences_after_linking_the_guest_account() {
+    let directory = tempdir().unwrap();
+    let path = directory.path();
+    initialize(path).unwrap();
+    let profile = {
+        let database = connection::open(path).unwrap();
+        let profile = guest_id(&database);
+        add_task(&database, &profile, "Локальная задача");
+        database
+            .execute(
+                "UPDATE study_preferences SET monday_minutes = 45 WHERE profile_id = ?1",
+                [&profile],
+            )
+            .unwrap();
+        database
+            .execute(
+                "UPDATE profiles SET supabase_user_id = ?1 WHERE id = ?2",
+                params![ACCOUNT_ID, profile],
+            )
+            .unwrap();
+        profile
+    };
+
+    assert_eq!(initialize(path).unwrap(), 1);
+    let database = connection::open(path).unwrap();
+    let saved: (String, String, String, u32) = database
+        .query_row(
+            "SELECT p.id, p.supabase_user_id, t.title, s.monday_minutes
+             FROM tasks t JOIN profiles p ON p.id = t.profile_id
+             JOIN study_preferences s ON s.profile_id = p.id WHERE t.id = ?1",
+            [TASK_ID],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        saved,
+        (profile, ACCOUNT_ID.into(), "Локальная задача".into(), 45)
+    );
+}
+
+#[test]
+fn rejects_invalid_task_fields_and_preferences() {
+    let directory = tempdir().unwrap();
+    initialize(directory.path()).unwrap();
+    let database = connection::open(directory.path()).unwrap();
+    let profile = guest_id(&database);
+    add_task(&database, &profile, "Допустимый високосный дедлайн");
+
+    for (column, value) in [
+        ("title", "   "),
+        ("subject", ""),
+        ("id", "c50a16ca-5f23-4f66-9c31-e9538dd40afX"),
+        ("deadline", "2027-02-29"),
+        ("deadline", "2028-04-31"),
+        ("deadline", "2028-02-29T00:00:00Z"),
+        ("estimated_minutes", "0"),
+        ("estimated_minutes", "2147483648"),
+        ("estimated_minutes", "1.5"),
+        ("priority", "urgent"),
+        ("status", "finished"),
+    ] {
+        let update = format!("UPDATE tasks SET {column} = ?1 WHERE id = ?2");
+        assert_constraint(database.execute(&update, [value, TASK_ID]).unwrap_err());
+    }
+    assert_constraint(
+        database
+            .execute("UPDATE tasks SET title = NULL", [])
+            .unwrap_err(),
+    );
+    for minutes in [-1, 721] {
+        assert_constraint(
+            database
+                .execute(
+                    "UPDATE study_preferences SET sunday_minutes = ?1",
+                    [minutes],
+                )
+                .unwrap_err(),
+        );
+    }
+    assert_constraint(
+        database
+            .execute(INSERT_TASK, params![profile, TASK_ID, "Дубликат"])
+            .unwrap_err(),
+    );
+}
+
+#[test]
+fn enforces_foreign_keys_for_each_connection() {
+    let directory = tempdir().unwrap();
+    initialize(directory.path()).unwrap();
+    for _ in 0..2 {
+        let database = connection::open(directory.path()).unwrap();
+        assert_constraint(
+            database
+                .execute(
+                    INSERT_TASK,
+                    params![SECOND_PROFILE, TASK_ID, "Без владельца"],
+                )
+                .unwrap_err(),
+        );
+        assert_constraint(
+            database
+                .execute(
+                    "INSERT INTO study_preferences (profile_id) VALUES (?1)",
+                    [SECOND_PROFILE],
+                )
+                .unwrap_err(),
+        );
+        assert_constraint(database.execute("DELETE FROM profiles", []).unwrap_err());
+    }
+}
+
+#[test]
+fn scopes_the_same_task_uuid_to_each_profile() {
+    let directory = tempdir().unwrap();
+    initialize(directory.path()).unwrap();
+    let database = connection::open(directory.path()).unwrap();
+    let guest = guest_id(&database);
+    database
+        .execute("INSERT INTO profiles (id) VALUES (?1)", [SECOND_PROFILE])
+        .unwrap();
+    for (profile, title) in [(&*guest, "Гостевая"), (SECOND_PROFILE, "Второй профиль")]
+    {
+        add_task(&database, profile, title);
+        let saved: String = database
+            .query_row(
+                "SELECT title FROM tasks WHERE profile_id = ?1 AND id = ?2",
+                [profile, TASK_ID],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(saved, title);
+    }
+}
+
+#[test]
+fn a_failed_write_transaction_can_be_rolled_back() {
+    let directory = tempdir().unwrap();
+    initialize(directory.path()).unwrap();
+    let mut database = connection::open(directory.path()).unwrap();
+    let profile = guest_id(&database);
+    {
+        let transaction = database.transaction().unwrap();
+        add_task(&transaction, &profile, "Будет откачена");
+        assert_constraint(
+            transaction
+                .execute("UPDATE study_preferences SET sunday_minutes = -1", [])
+                .unwrap_err(),
+        );
+        transaction.rollback().unwrap();
+    }
+    let task_count: u32 = database
+        .query_row("SELECT count(*) FROM tasks", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(task_count, 0);
+}
+
+#[test]
+fn a_failed_migration_rolls_back_all_pending_steps() {
+    let directory = tempdir().unwrap();
+    initialize(directory.path()).unwrap();
+    let mut database = connection::open(directory.path()).unwrap();
+    let profile = guest_id(&database);
+    add_task(&database, &profile, "Исходная задача");
+
+    let outcome = apply_migrations(
+        &mut database,
+        &[
+            "",
+            "CREATE TABLE staged (value TEXT);
+             UPDATE tasks SET title = 'Изменение из миграции';",
+            "CREATE TABLE another (value TEXT NOT NULL);
+             INSERT INTO another VALUES (NULL);",
+        ],
+    );
+    assert!(matches!(outcome, Err(DatabaseError::Migration(_))));
+
+    let actual: (String, u32) = database
+        .query_row(
+            "SELECT title, (SELECT count(*) FROM sqlite_schema WHERE name IN ('staged', 'another'))
+             FROM tasks",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(actual, ("Исходная задача".into(), 0));
+    let version: u32 = database
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 1);
+}
+
+#[test]
+fn successful_forward_migrations_keep_existing_rows() {
+    let directory = tempdir().unwrap();
+    initialize(directory.path()).unwrap();
+    let mut database = connection::open(directory.path()).unwrap();
+    let profile = guest_id(&database);
+    add_task(&database, &profile, "Исходная задача");
+
+    let migrations = ["", "ALTER TABLE tasks ADD COLUMN extra TEXT DEFAULT 'v2';"];
+    assert_eq!(apply_migrations(&mut database, &migrations).unwrap(), 2);
+    assert_eq!(apply_migrations(&mut database, &migrations).unwrap(), 2);
+    let stored: (String, String) = database
+        .query_row("SELECT title, extra FROM tasks", [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
+        .unwrap();
+    assert_eq!(stored, ("Исходная задача".into(), "v2".into()));
+}
+
+#[test]
+fn refuses_a_newer_schema_without_modifying_the_file() {
+    let directory = tempdir().unwrap();
+    let path = directory.path();
+    initialize(path).unwrap();
+    {
+        let database = connection::open(path).unwrap();
+        add_task(&database, &guest_id(&database), "Существующая задача");
+        database.pragma_update(None, "user_version", 2).unwrap();
+    }
+    let file = database_file(path);
+    let original = fs::read(&file).unwrap();
+
+    assert!(matches!(
+        initialize(path),
+        Err(DatabaseError::UnsupportedVersion {
+            found: 2,
+            supported: 1,
+        })
+    ));
+    assert_eq!(fs::read(file).unwrap(), original);
+}
+
+#[test]
+fn returns_an_error_when_sqlite_cannot_open_the_database() {
+    let directory = tempdir().unwrap();
+    let path = directory.path();
+    let file = database_file(path);
+    fs::create_dir_all(&file).unwrap();
+    assert!(matches!(initialize(path), Err(DatabaseError::Open(_))));
+    assert!(file.is_dir());
+}
+
+#[test]
+fn refuses_an_unversioned_file_with_existing_tables() {
+    let directory = tempdir().unwrap();
+    let path = directory.path();
+    {
+        let database = connection::open(path).unwrap();
+        database
+            .execute_batch("CREATE TABLE unrelated (id INTEGER)")
+            .unwrap();
+    }
+    let file = database_file(path);
+    let original = fs::read(&file).unwrap();
+    assert!(matches!(initialize(path), Err(DatabaseError::UnknownFile)));
+    assert_eq!(fs::read(file).unwrap(), original);
+}
+
+#[test]
+fn preserves_a_corrupted_file() {
+    let directory = tempdir().unwrap();
+    let path = directory.path();
+    let file = database_file(path);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let corrupted = b"corrupted SQLite file";
+    fs::write(&file, corrupted).unwrap();
+
+    assert!(initialize(path).is_err());
+    assert_eq!(fs::read(file).unwrap(), corrupted);
+}
+
+#[test]
+fn concurrent_initialization_creates_only_one_guest() {
+    let directory = tempdir().unwrap();
+    let path = directory.path();
+    let barrier = Barrier::new(2);
+    thread::scope(|scope| {
+        let other = scope.spawn(|| {
+            barrier.wait();
+            initialize(path).unwrap()
+        });
+        barrier.wait();
+        assert_eq!(initialize(path).unwrap(), 1);
+        assert_eq!(other.join().unwrap(), 1);
+    });
+    let count: u32 = connection::open(path)
+        .unwrap()
+        .query_row("SELECT count(*) FROM profiles", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(count, 1);
+}

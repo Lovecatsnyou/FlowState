@@ -10,3 +10,6 @@ pub(crate) fn initialize(data_dir: &Path) -> Result<u32, DatabaseError> {
     let mut connection = connection::open(data_dir)?;
     migrations::migrate(&mut connection)
 }
+
+#[cfg(test)]
+mod tests;

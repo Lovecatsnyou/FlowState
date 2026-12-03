@@ -9,7 +9,7 @@ pub(super) fn migrate(connection: &mut Connection) -> Result<u32, DatabaseError>
     apply_migrations(connection, MIGRATIONS)
 }
 
-fn apply_migrations(
+pub(super) fn apply_migrations(
     connection: &mut Connection,
     migrations: &[&str],
 ) -> Result<u32, DatabaseError> {

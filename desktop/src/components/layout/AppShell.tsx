@@ -1,0 +1,36 @@
+import { useEffect, useState } from "react";
+import type { DatabaseConnection } from "../DatabaseIndicator";
+import { Icon } from "../Icon";
+import { HomePage } from "../../pages/HomePage";
+import { getDatabaseStatus } from "../../services/database-status";
+import { sectionLabels, Sidebar, type Section } from "./Sidebar";
+
+export function AppShell() {
+  const [section, setSection] = useState<Section>("tasks");
+  const [database, setDatabase] = useState<DatabaseConnection>("loading");
+
+  useEffect(() => {
+    let active = true;
+    void getDatabaseStatus().then(
+      (status) => { if (active) setDatabase(status); },
+      () => { if (active) setDatabase("ipc_error"); },
+    );
+    return () => { active = false; };
+  }, []);
+
+  return (
+    <div className="app-shell">
+      <Sidebar section={section} database={database} onNavigate={setSection} />
+      <main className="workspace">
+        {section === "home" ? <HomePage /> : (
+          <section className="page">
+            <h1>{sectionLabels[section]}</h1>
+            {section !== "tasks" && (
+              <div className="section-notice"><Icon name="info" /> Раздел в разработке</div>
+            )}
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}

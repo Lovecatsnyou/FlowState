@@ -9,16 +9,16 @@ export function TaskSummary({ tasks }: { tasks: readonly Task[] | null }) {
   ];
 
   return (
-    <dl className="task-summary" aria-label="Сводка по задачам">
+    <ul className="task-summary" aria-label="Сводка по задачам">
       {items.map(({ label, value, icon, style }) => (
-        <div className="summary-card" key={label}>
+        <li className="summary-card" key={label}>
           <div className="summary-card__icon" data-style={style}><Icon name={icon} /></div>
           <div>
-            <dt>{label}</dt>
-            <dd>{value ?? "—"}</dd>
+            <span className="summary-card__label">{label}</span>
+            <strong className="summary-card__value">{value ?? "—"}</strong>
           </div>
-        </div>
+        </li>
       ))}
-    </dl>
+    </ul>
   );
 }

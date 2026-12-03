@@ -2,6 +2,7 @@ use tauri::Manager;
 
 mod commands;
 mod database;
+mod domain;
 
 fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![

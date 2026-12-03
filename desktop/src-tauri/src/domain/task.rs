@@ -204,3 +204,108 @@ fn validate_deadline(value: &str) -> Result<(), ValidationError> {
         Err(invalid)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn validates_leap_years_and_exact_calendar_date_format() {
+        for valid in ["2028-02-29", "2000-02-29", "0000-02-29", "2026-01-01"] {
+            assert_eq!(validate_deadline(valid), Ok(()), "{valid}");
+        }
+        for invalid in [
+            "1900-02-29",
+            "2026-02-29",
+            "2026-04-31",
+            "2026-01-00",
+            "2026-13-01",
+            "2026-2-01",
+            " 2026-02-01",
+            "2026-02-01T00:00:00Z",
+            "２０２６-０２-０１",
+        ] {
+            assert_eq!(
+                validate_deadline(invalid),
+                Err(ValidationError("deadline")),
+                "{invalid}"
+            );
+        }
+    }
+
+    #[test]
+    fn normalizes_text_and_rejects_empty_or_nul_values() {
+        assert_eq!(
+            required_text("  Задание \t".into(), "title").unwrap(),
+            "Задание"
+        );
+        assert_eq!(
+            required_text("\t ".into(), "title"),
+            Err(ValidationError("title"))
+        );
+        assert_eq!(
+            required_text(" ".into(), "subject"),
+            Err(ValidationError("subject"))
+        );
+        assert_eq!(
+            required_text("before\0after".into(), "title"),
+            Err(ValidationError("title"))
+        );
+    }
+
+    #[test]
+    fn validates_positive_minutes_and_rejects_non_integer_or_out_of_range_json() {
+        assert_eq!(validate_minutes(i32::MAX), Ok(()));
+        assert_eq!(
+            validate_minutes(0),
+            Err(ValidationError("estimatedMinutes"))
+        );
+        assert_eq!(
+            validate_minutes(-1),
+            Err(ValidationError("estimatedMinutes"))
+        );
+        for value in [json!(0.5), json!(2147483648_i64), json!("60")] {
+            assert!(
+                serde_json::from_value::<UpdateTaskInput>(json!({"estimatedMinutes":value}))
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_unknown_enum_values_and_unsettable_patch_fields() {
+        for input in [
+            json!({"status":"finished"}),
+            json!({"priority":"urgent"}),
+            json!({"title":null}),
+            json!({"profileId":"someone-else"}),
+            json!({"createdAt":0}),
+        ] {
+            assert!(serde_json::from_value::<UpdateTaskInput>(input).is_err());
+        }
+        assert_eq!(
+            UpdateTaskInput::default().validate().unwrap_err(),
+            ValidationError("input")
+        );
+    }
+
+    #[test]
+    fn requires_hyphenated_uuid_and_normalizes_case() {
+        let canonical = "46b2d42c-66dc-4e4b-ac5f-743481333732";
+        assert_eq!(
+            parse_task_id(&canonical.to_uppercase())
+                .unwrap()
+                .to_string(),
+            canonical
+        );
+        for invalid in [
+            "bogus",
+            "46b2d42c66dc4e4bac5f743481333732",
+            "{46b2d42c-66dc-4e4b-ac5f-743481333732}",
+        ] {
+            assert_eq!(parse_task_id(invalid), Err(ValidationError("id")));
+        }
+    }
+}

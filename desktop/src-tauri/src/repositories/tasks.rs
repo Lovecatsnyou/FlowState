@@ -179,3 +179,7 @@ impl TaskRepository<'_> {
         Ok(task)
     }
 }
+
+#[cfg(test)]
+#[path = "tasks_tests.rs"]
+mod tests;

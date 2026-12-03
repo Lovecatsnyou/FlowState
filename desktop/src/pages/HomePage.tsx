@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { ConnectionStatus } from "../components/ConnectionStatus";
+import { DatabaseIndicator, type DatabaseConnection } from "../components/DatabaseIndicator";
 import type { AppInfo } from "../domain/app-info";
 import { getAppInfo } from "../services/app-info";
+import { getDatabaseStatus } from "../services/database-status";
 
 type Connection =
   | { status: "loading" }
@@ -16,6 +18,7 @@ const platformNames: Record<string, string> = {
 
 export function HomePage() {
   const [connection, setConnection] = useState<Connection>({ status: "loading" });
+  const [database, setDatabase] = useState<DatabaseConnection>("loading");
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -33,6 +36,15 @@ export function HomePage() {
       },
     );
 
+    void getDatabaseStatus().then(
+      (status) => {
+        if (active) setDatabase(status);
+      },
+      () => {
+        if (active) setDatabase("ipc_error");
+      },
+    );
+
     return () => {
       active = false;
     };
@@ -40,8 +52,11 @@ export function HomePage() {
 
   const info = connection.status === "connected" ? connection.info : null;
 
+  const schemaVersion = typeof database === "object" ? database.schemaVersion : null;
+
   function retry() {
     setConnection({ status: "loading" });
+    setDatabase("loading");
     setAttempt((previous) => previous + 1);
   }
 
@@ -66,9 +81,16 @@ export function HomePage() {
             <dt>Архитектура</dt>
             <dd>{info?.arch ?? "—"}</dd>
           </div>
+          <div>
+            <dt>Версия схемы SQLite</dt>
+            <dd>{schemaVersion ?? "—"}</dd>
+          </div>
         </dl>
 
-        <ConnectionStatus status={connection.status} onRetry={retry} />
+        <footer className="app-card__connections">
+          <ConnectionStatus status={connection.status} onRetry={retry} />
+          <DatabaseIndicator connection={database} />
+        </footer>
       </section>
     </main>
   );

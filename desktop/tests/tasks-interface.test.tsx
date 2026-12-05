@@ -109,7 +109,9 @@ async function fillNewTask(user: ReturnType<typeof userEvent.setup>) {
   await user.type(dialog.getByLabelText("Название"), " Алгебра ");
   await user.type(dialog.getByLabelText("Предмет"), " Математика ");
   fireEvent.change(dialog.getByLabelText("Дедлайн"), { target: { value: "2026-03-08" } });
-  await user.type(dialog.getByLabelText("Время (мин)"), "45");
+  const minutes = dialog.getByLabelText("Время (мин)");
+  await user.clear(minutes);
+  await user.type(minutes, "45");
   return dialog;
 }
 

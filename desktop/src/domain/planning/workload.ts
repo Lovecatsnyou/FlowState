@@ -1,5 +1,5 @@
 import type { Task } from '../task';
-import { addCalendarDays, parseDeadline } from './task-calendar';
+import { addCalendarDays, calendarWindowEnd, parseDeadline } from './task-calendar';
 import { availableMinutes, defaultDailyMinutes, defaultPreferences, type StudyPreferences } from './study-preferences';
 
 export type WorkloadTask = Pick<Task, 'deadline' | 'estimatedMinutes' | 'status'>;
@@ -18,9 +18,12 @@ export function getWorkloadLevel(minutes: number, available = defaultDailyMinute
 }
 
 export function analyzeWorkload(tasks: readonly WorkloadTask[], today: string, availability: Readonly<StudyPreferences> = defaultPreferences): WorkloadDay[] {
-  const days: WorkloadDay[] = Array.from({ length: 7 }, (_, index) => ({
-    date: addCalendarDays(today, index), taskCount: 0, totalMinutes: 0, level: 'low',
-  }));
+  const end = calendarWindowEnd(today, 7);
+  const days: WorkloadDay[] = [];
+  for (let date = today; ; date = addCalendarDays(date, 1)) {
+    days.push({ date, taskCount: 0, totalMinutes: 0, level: 'low' });
+    if (date === end) break;
+  }
   const byDate = new Map(days.map((day) => [day.date, day]));
 
   for (const task of tasks) {

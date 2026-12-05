@@ -1,6 +1,6 @@
 import type { Task, TaskPriority } from "../task";
 import { availableMinutes, defaultPreferences, type StudyPreferences } from "./study-preferences";
-import { addCalendarDays, parseDeadline } from "./task-calendar";
+import { addCalendarDays, calendarWindowEnd, parseDeadline } from "./task-calendar";
 import { defaultEstimatedMinutes } from "./task-estimation";
 
 export type PlanningTask = Pick<Task, "id" | "title" | "deadline" | "estimatedMinutes" | "status" | "priority">;
@@ -8,18 +8,24 @@ export type PlanItem = { taskId: string; title: string; minutes: number };
 export type PlanIssue = {
   taskId: string;
   title: string;
-  reason: "invalid_deadline" | "overdue" | "insufficient_time";
+  reason: "invalid_deadline" | "overdue" | "insufficient_time" | "horizon_exceeded";
   unallocatedMinutes: number;
 };
 
 const priority: Record<TaskPriority, number> = { Высокий: 2, Средний: 1, Низкий: 0 };
+
+export const planningHorizonDays = 366;
+
+export function planningHorizonEnd(today: string): string {
+  return calendarWindowEnd(today, planningHorizonDays);
+}
 
 export function buildStudyPlan(
   tasks: readonly PlanningTask[],
   today: string,
   availability: Readonly<StudyPreferences> = defaultPreferences,
 ) {
-  if (!parseDeadline(today)) throw new Error("Некорректная текущая дата.");
+  const horizonEnd = planningHorizonEnd(today);
 
   const days = new Map<string, PlanItem[]>();
   const issues: PlanIssue[] = [];
@@ -44,8 +50,11 @@ export function buildStudyPlan(
       continue;
     }
 
+    const beyondHorizon = deadline > horizonEnd;
+    const lastDay = beyondHorizon ? horizonEnd : deadline;
+
     // Даты перед курсором уже заполнены или закрыты. Следующая задача использует текущий остаток.
-    while (hasStudyTime && date <= deadline && remaining > 0) {
+    while (hasStudyTime && date <= lastDay && remaining > 0) {
       const minutes = Math.min(free, remaining);
       if (minutes > 0) {
         const entries = days.get(date);
@@ -55,12 +64,16 @@ export function buildStudyPlan(
         remaining -= minutes;
         free -= minutes;
       }
-      if (!remaining || date === deadline) break;
+      if (!remaining || date === lastDay) break;
       date = addCalendarDays(date, 1);
       free = availableMinutes(date, availability);
     }
 
-    if (remaining > 0) issues.push({ taskId, title, reason: "insufficient_time", unallocatedMinutes: remaining });
+    if (remaining > 0) {
+      // При полностью закрытой неделе время недоступно и за пределами горизонта.
+      const reason = hasStudyTime && beyondHorizon ? "horizon_exceeded" : "insufficient_time";
+      issues.push({ taskId, title, reason, unallocatedMinutes: remaining });
+    }
   }
 
   return { days: Array.from(days, ([date, tasks]) => ({ date, tasks })), issues };

@@ -12,6 +12,7 @@ const issueLabels: Record<PlanIssue["reason"], string> = {
   invalid_deadline: "Некорректный дедлайн",
   overdue: "Дедлайн прошёл",
   insufficient_time: "Не хватает доступного времени",
+  horizon_exceeded: "За пределами горизонта планирования",
 };
 
 export function PlanningPreview({ tasks, preferences }: { tasks: readonly Task[]; preferences: StudyPreferences }) {
@@ -21,10 +22,12 @@ export function PlanningPreview({ tasks, preferences }: { tasks: readonly Task[]
     plan: createCalendarPlan(tasks, today, preferences),
   }), [tasks, today, preferences]);
 
+  const limited = plan.issues.some((issue) => issue.reason === "horizon_exceeded");
+
   return (
     <>
       <section className="task-panel study-panel" aria-labelledby="study-week">
-        <h2 id="study-week">Расчёт на семь дней</h2>
+        <h2 id="study-week">{workload.length === 7 ? "Расчёт на семь дней" : "Расчёт до конца календарного диапазона"}</h2>
         <p>Нагрузка учитывает задачи по дедлайнам. План распределяет работу по доступному времени.</p>
         <ul className="study-days" aria-label="Нагрузка и план по дням">
           {workload.map((day) => {
@@ -47,6 +50,12 @@ export function PlanningPreview({ tasks, preferences }: { tasks: readonly Task[]
       {plan.issues.length > 0 && (
         <section className="task-panel study-panel" aria-labelledby="study-issues">
           <h2 id="study-issues">Нераспределённое время</h2>
+          {limited && (
+            <p role="status">
+              Горизонт автоматического расчёта заканчивается <time dateTime={plan.horizonEnd}>{formatDeadline(plan.horizonEnd)}</time>.
+              {" "}Нераспределённые минуты остаются в оценке задачи.
+            </p>
+          )}
           <ul className="study-issues">
             {plan.issues.map((issue) => (
               <li key={issue.taskId}><strong>{issue.title}</strong> · {issueLabels[issue.reason]} · {issue.unallocatedMinutes} мин</li>

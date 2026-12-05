@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "../src/components/layout/AppShell";
-import { defaultPreferences, weekdays, type StudyPreferences } from "../src/domain/planning/study-preferences";
+import { planningHorizonDays } from "../src/domain/planning/planner";
+import { defaultDailyMinutes, defaultPreferences, weekdays, type StudyPreferences } from "../src/domain/planning/study-preferences";
 import { todayKey } from "../src/domain/planning/task-calendar";
 import type { Task } from "../src/domain/task";
 
@@ -412,6 +413,18 @@ describe("доступность и расчёт учебного плана", (
     await user.click(screen.getByRole("button", { name: "Планировщик" }));
     await screen.findByText("План 0 из 30 мин");
     expect(screen.queryByRole("heading", { name: "Нераспределённое время" })).toBeNull();
+  });
+
+  it("показывает границу расчёта и остаток отдельно от нехватки времени", async () => {
+    const user = await start([{
+      ...algebra,
+      deadline: "9999-12-31",
+      estimatedMinutes: planningHorizonDays * defaultDailyMinutes + 37,
+    }]);
+    await user.click(screen.getByRole("button", { name: "Планировщик" }));
+    expect(await screen.findByText(/Горизонт автоматического расчёта заканчивается/)).toBeTruthy();
+    expect(await screen.findByText(/За пределами горизонта планирования · 37 мин/)).toBeTruthy();
+    expect(screen.queryByText(/Не хватает доступного времени/)).toBeNull();
   });
 
   it("показывает ошибку IPC, повторяет чтение и сохраняет черновик при ошибке записи", async () => {

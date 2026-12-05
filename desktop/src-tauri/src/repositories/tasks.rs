@@ -43,15 +43,25 @@ pub(crate) fn with_active_repository<T>(
     behavior: TransactionBehavior,
     operation: impl FnOnce(&TaskRepository<'_>) -> Result<T, RepositoryError>,
 ) -> Result<T, RepositoryError> {
+    with_active_profile(data_dir, behavior, |connection, profile_id| {
+        operation(&TaskRepository {
+            connection,
+            profile_id,
+        })
+    })
+}
+
+pub(crate) fn with_active_profile<T>(
+    data_dir: &Path,
+    behavior: TransactionBehavior,
+    operation: impl FnOnce(&Connection, String) -> Result<T, RepositoryError>,
+) -> Result<T, RepositoryError> {
     let mut connection =
         database::open_existing(data_dir).map_err(RepositoryError::DatabaseUnavailable)?;
     let transaction = connection.transaction_with_behavior(behavior)?;
     database::require_current_schema(&transaction).map_err(RepositoryError::DatabaseUnavailable)?;
     let profile_id = active_profile(&transaction)?;
-    let result = operation(&TaskRepository {
-        connection: &transaction,
-        profile_id,
-    })?;
+    let result = operation(&transaction, profile_id)?;
     transaction.commit()?;
     Ok(result)
 }

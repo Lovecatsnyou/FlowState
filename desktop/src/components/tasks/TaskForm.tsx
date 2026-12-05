@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from "react";
+import { estimatedTimeAfterTitleChange } from "../../domain/planning/task-estimation";
 import type { CreateTaskInput, Task, TaskId, UpdateTaskInput } from "../../domain/task";
 import { statusLabels, taskPriorities, taskStatuses } from "../../domain/task-display";
 import { initialTaskDraft, maxEstimatedMinutes, taskPatch, validateTaskDraft, type TaskDraft, type TaskFormErrors } from "../../domain/task-edit";
@@ -17,12 +18,19 @@ export function TaskForm({ task, onCreate, onUpdate, ...dialog }: TaskFormProps)
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
+  const minutesEntered = useRef(false);
   const formId = useId();
 
   function setField<K extends keyof TaskDraft>(field: K, value: TaskDraft[K]) {
     setDraft((current) => ({ ...current, [field]: value }));
     if (errors[field]) setErrors((current) => ({ ...current, [field]: undefined }));
     if (message) setMessage(null);
+  }
+
+  function changeTitle(title: string) {
+    setField("title", title);
+    const estimated = estimatedTimeAfterTitleChange(title, draft.estimatedMinutes, minutesEntered.current, !!task);
+    if (estimated !== draft.estimatedMinutes) setField("estimatedMinutes", estimated);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -76,7 +84,7 @@ export function TaskForm({ task, onCreate, onUpdate, ...dialog }: TaskFormProps)
           <div className="form-field form-field--wide">
             <label htmlFor={fieldId("title")}>Название</label>
             <input {...attributes("title")} data-initial-focus required value={draft.title}
-              onChange={(event) => setField("title", event.target.value)} />
+              onChange={(event) => changeTitle(event.target.value)} />
             {fieldError("title")}
           </div>
           <div className="form-field form-field--wide">
@@ -94,7 +102,10 @@ export function TaskForm({ task, onCreate, onUpdate, ...dialog }: TaskFormProps)
           <div className="form-field">
             <label htmlFor={fieldId("estimatedMinutes")}>Время (мин)</label>
             <input {...attributes("estimatedMinutes")} required type="number" min={1} max={maxEstimatedMinutes} step={1}
-              value={draft.estimatedMinutes} onChange={(event) => setField("estimatedMinutes", event.target.value)} />
+              value={draft.estimatedMinutes} onChange={(event) => {
+                minutesEntered.current = true;
+                setField("estimatedMinutes", event.target.value);
+              }} />
             {fieldError("estimatedMinutes")}
           </div>
           <div className="form-field">

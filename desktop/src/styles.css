@@ -309,3 +309,33 @@ h2 { line-height: 1.24; }
   .task-dialog__header h2 { font-size: 19px; }
   .task-filters { grid-template-columns: minmax(0, 1fr); }
 }
+
+.study-page { display: grid; gap: 20px; }
+.study-panel { display: grid; gap: 14px; padding: clamp(14px, 3vw, 24px); }
+.study-panel > p { color: var(--muted); }
+.study-panel > .button { justify-self: start; }
+.study-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.study-days, .study-issues { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
+.study-day {
+  display: grid;
+  grid-template-columns: minmax(90px, .7fr) minmax(170px, 1.5fr) minmax(146px, 1fr);
+  gap: 6px 12px;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.study-day time { font-weight: 650; }
+.study-day summary { cursor: pointer; color: var(--primary); }
+.study-day ul { padding-inline-start: 18px; }
+
+@media (max-width: 740px) {
+  .study-day { grid-template-columns: 1fr; }
+}

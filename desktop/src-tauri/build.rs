@@ -7,6 +7,8 @@ fn main() {
         "get_task",
         "update_task",
         "delete_task",
+        "get_study_preferences",
+        "save_study_preferences",
     ]);
     let attributes = tauri_build::Attributes::new().app_manifest(manifest);
 

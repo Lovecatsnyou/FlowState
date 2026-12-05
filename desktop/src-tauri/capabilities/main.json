@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "Grants application information, database status, and task operations to the local FlowState window.",
+  "description": "Grants application information, database status, task operations, and study preferences to the local FlowState window.",
   "windows": [
     "main"
   ],
@@ -12,6 +12,8 @@
     "allow-list-tasks",
     "allow-get-task",
     "allow-update-task",
-    "allow-delete-task"
+    "allow-delete-task",
+    "allow-get-study-preferences",
+    "allow-save-study-preferences"
   ]
 }

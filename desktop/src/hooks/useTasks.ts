@@ -1,0 +1,84 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { CreateTaskInput, Task, TaskId, UpdateTaskInput } from "../domain/task";
+import { describeTaskError } from "../domain/task-display";
+import { createTask, deleteTask, listTasks, updateTask } from "../services/tasks";
+
+interface TaskSnapshot {
+  tasks: Task[] | null;
+  loading: boolean;
+  error: string | null;
+}
+
+export type TaskMutation = { ok: true } | { ok: false; message: string };
+
+function mergeSavedTask(tasks: Task[], task: Task): Task[] {
+  return tasks.some((existing) => existing.id === task.id)
+    ? tasks.map((existing) => existing.id === task.id ? task : existing)
+    : [...tasks, task];
+}
+
+export function useTasks() {
+  const [snapshot, setSnapshot] = useState<TaskSnapshot>({
+    tasks: null, loading: true, error: null,
+  });
+  const [saving, setSaving] = useState(false);
+  const generation = useRef(0);
+  const writeInFlight = useRef(false);
+
+  const reload = useCallback(async () => {
+    if (writeInFlight.current) return;
+    const request = ++generation.current;
+    setSnapshot((previous) => ({ ...previous, loading: true, error: null }));
+
+    try {
+      const tasks = await listTasks();
+      if (request === generation.current) setSnapshot({ tasks, loading: false, error: null });
+    } catch (error) {
+      if (request === generation.current) {
+        setSnapshot((previous) => ({ ...previous, loading: false, error: describeTaskError(error) }));
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void reload();
+    return () => { generation.current += 1; };
+  }, [reload]);
+
+  async function write<T>(operation: () => Promise<T>, apply: (tasks: Task[], result: T) => Task[]): Promise<TaskMutation> {
+    if (writeInFlight.current) return { ok: false, message: "Подождите завершения текущей операции." };
+
+    writeInFlight.current = true;
+    const request = ++generation.current;
+    setSaving(true);
+    setSnapshot((previous) => ({ ...previous, loading: false }));
+
+    try {
+      const saved = await operation();
+      if (request === generation.current) {
+        setSnapshot((previous) => ({
+          ...previous,
+          tasks: previous.tasks === null ? null : apply(previous.tasks, saved),
+          loading: false,
+        }));
+      }
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, message: describeTaskError(error) };
+    } finally {
+      writeInFlight.current = false;
+      if (request === generation.current) setSaving(false);
+    }
+  }
+
+  return {
+    ...snapshot,
+    saving,
+    reload,
+    add: (input: CreateTaskInput) => write(() => createTask(input), mergeSavedTask),
+    change: (id: TaskId, input: UpdateTaskInput) => write(() => updateTask(id, input), mergeSavedTask),
+    remove: (id: TaskId) => write(() => deleteTask(id), (tasks, deletedId) => tasks.filter((task) => task.id !== deletedId)),
+  };
+}
+
+export type TasksController = ReturnType<typeof useTasks>;

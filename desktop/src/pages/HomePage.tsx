@@ -61,11 +61,11 @@ export function HomePage() {
   }
 
   return (
-    <main className="home">
+    <div className="home">
       <section className="app-card" aria-labelledby="app-name">
         <header className="app-card__header">
           <h1 id="app-name">{info?.name ?? "FlowState"}</h1>
-          <p>Desktop Edition</p>
+          <p>О приложении · Desktop Edition</p>
         </header>
 
         <dl className="app-info" aria-busy={connection.status === "loading"}>
@@ -92,6 +92,6 @@ export function HomePage() {
           <DatabaseIndicator connection={database} />
         </footer>
       </section>
-    </main>
+    </div>
   );
 }

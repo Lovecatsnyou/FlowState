@@ -2,10 +2,11 @@ import { useMemo } from "react";
 import { createCalendarPlan } from "../../domain/planning/calendar-plan";
 import type { PlanIssue } from "../../domain/planning/planner";
 import { availableMinutes, type StudyPreferences } from "../../domain/planning/study-preferences";
-import { todayKey } from "../../domain/planning/task-calendar";
+import { parseDeadline } from "../../domain/planning/task-calendar";
 import { analyzeWorkload, type WorkloadLevel } from "../../domain/planning/workload";
 import type { Task } from "../../domain/task";
 import { formatDeadline } from "../../domain/task-display";
+import { useLocalDate } from "../../hooks/useLocalDate";
 
 const levelLabels: Record<WorkloadLevel, string> = { low: "Низкая", medium: "Средняя", high: "Высокая" };
 const issueLabels: Record<PlanIssue["reason"], string> = {
@@ -16,12 +17,19 @@ const issueLabels: Record<PlanIssue["reason"], string> = {
 };
 
 export function PlanningPreview({ tasks, preferences }: { tasks: readonly Task[]; preferences: StudyPreferences }) {
-  const today = todayKey();
-  const { workload, plan } = useMemo(() => ({
-    workload: analyzeWorkload(tasks, today, preferences),
-    plan: createCalendarPlan(tasks, today, preferences),
-  }), [tasks, today, preferences]);
+  const today = useLocalDate();
+  const calculation = useMemo(() => (
+    parseDeadline(today) ? {
+      workload: analyzeWorkload(tasks, today, preferences),
+      plan: createCalendarPlan(tasks, today, preferences),
+    } : null
+  ), [tasks, today, preferences]);
 
+  if (!calculation) {
+    return <p role="status">Текущая дата выходит за поддерживаемый календарный диапазон.</p>;
+  }
+
+  const { workload, plan } = calculation;
   const limited = plan.issues.some((issue) => issue.reason === "horizon_exceeded");
 
   return (

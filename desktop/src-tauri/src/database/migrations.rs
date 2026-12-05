@@ -5,6 +5,31 @@ use super::DatabaseError;
 const APPLICATION_ID: i64 = 0x464C4F57; // FLOW
 const MIGRATIONS: &[&str] = &[include_str!("../../migrations/0001_initial.sql")];
 
+pub(super) fn require_current_schema(connection: &Connection) -> Result<(), DatabaseError> {
+    let (version, application_id) = schema_metadata(connection)?;
+    let latest = MIGRATIONS.len() as u32;
+    if version != i64::from(latest) {
+        return Err(DatabaseError::UnsupportedVersion {
+            found: version,
+            supported: latest,
+        });
+    }
+    if application_id != APPLICATION_ID {
+        return Err(DatabaseError::UnknownFile);
+    }
+    Ok(())
+}
+
+fn schema_metadata(connection: &Connection) -> Result<(i64, i64), DatabaseError> {
+    let version = connection
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(DatabaseError::Migration)?;
+    let application_id = connection
+        .pragma_query_value(None, "application_id", |row| row.get(0))
+        .map_err(DatabaseError::Migration)?;
+    Ok((version, application_id))
+}
+
 pub(super) fn migrate(connection: &mut Connection) -> Result<u32, DatabaseError> {
     apply_migrations(connection, MIGRATIONS)
 }
@@ -18,9 +43,7 @@ pub(super) fn apply_migrations(
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(DatabaseError::Migration)?;
-    let version: i64 = transaction
-        .pragma_query_value(None, "user_version", |row| row.get(0))
-        .map_err(DatabaseError::Migration)?;
+    let (version, application_id) = schema_metadata(&transaction)?;
     if !(0..=i64::from(latest)).contains(&version) {
         return Err(DatabaseError::UnsupportedVersion {
             found: version,
@@ -28,9 +51,6 @@ pub(super) fn apply_migrations(
         });
     }
 
-    let application_id: i64 = transaction
-        .pragma_query_value(None, "application_id", |row| row.get(0))
-        .map_err(DatabaseError::Migration)?;
     if version == 0 {
         let has_objects = transaction
             .query_row(

@@ -1,6 +1,6 @@
 use std::{fs, path::Path, time::Duration};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 
 use super::DatabaseError;
 
@@ -11,8 +11,16 @@ pub(super) fn open(data_dir: &Path) -> Result<Connection, DatabaseError> {
     let storage_dir = data_dir.join("storage");
     fs::create_dir_all(&storage_dir).map_err(DatabaseError::CreateDirectory)?;
 
-    let connection =
-        Connection::open(storage_dir.join(DATABASE_FILENAME)).map_err(DatabaseError::Open)?;
+    configure(Connection::open(storage_dir.join(DATABASE_FILENAME)).map_err(DatabaseError::Open)?)
+}
+
+pub(super) fn open_existing(data_dir: &Path) -> Result<Connection, DatabaseError> {
+    let file = data_dir.join("storage").join(DATABASE_FILENAME);
+    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    configure(Connection::open_with_flags(file, flags).map_err(DatabaseError::Open)?)
+}
+
+fn configure(connection: Connection) -> Result<Connection, DatabaseError> {
     connection
         .busy_timeout(BUSY_TIMEOUT)
         .map_err(DatabaseError::Configure)?;

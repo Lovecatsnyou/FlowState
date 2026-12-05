@@ -14,6 +14,8 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         commands::tasks::get_task,
         commands::tasks::update_task,
         commands::tasks::delete_task,
+        commands::study_preferences::get_study_preferences,
+        commands::study_preferences::save_study_preferences,
     ])
 }
 

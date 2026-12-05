@@ -15,9 +15,9 @@ export const sectionLabels: Record<Section, string> = {
 const navigation: readonly { section: Section; icon: IconName }[] = [
   { section: "home", icon: "home" },
   { section: "tasks", icon: "tasks" },
-  { section: "calendar", icon: "calendar" },
   { section: "planner", icon: "planner" },
   { section: "settings", icon: "settings" },
+  { section: "calendar", icon: "calendar" },
 ];
 
 export function Sidebar({ section, database, onNavigate }: {
@@ -32,12 +32,12 @@ export function Sidebar({ section, database, onNavigate }: {
         <span className="brand__name">FlowState</span>
       </div>
       <nav className="sidebar__nav" aria-label="Основная навигация">
-        {navigation.map(({ section: item, icon }, index) => {
+        {navigation.map(({ section: item, icon }) => {
           const label = sectionLabels[item];
-          const pending = index >= 2;
+          const pending = item === "calendar";
           return (
             <Fragment key={item}>
-              {index === 2 && <span className="sidebar__group">В разработке</span>}
+              {pending && <span className="sidebar__group">В разработке</span>}
               <button type="button" className="nav-item"
                 aria-current={section === item ? "page" : undefined}
                 aria-label={pending ? label + " — в разработке" : label}

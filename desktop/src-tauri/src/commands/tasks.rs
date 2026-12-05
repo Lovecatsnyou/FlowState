@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use rusqlite::TransactionBehavior;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -33,12 +35,12 @@ impl From<RepositoryError> for TaskError {
             RepositoryError::TaskNotFound => Self::TaskNotFound,
             RepositoryError::ProfileUnavailable => Self::ProfileUnavailable,
             RepositoryError::DatabaseUnavailable(error) => {
-                eprintln!("Task database unavailable: {error}");
+                eprintln!("Local database unavailable: {error}");
                 Self::DatabaseUnavailable
             }
             RepositoryError::Storage(error) => {
                 eprintln!(
-                    "Task storage operation failed: {:?}",
+                    "Local storage operation failed: {:?}",
                     error.sqlite_error_code()
                 );
                 Self::StorageError
@@ -48,7 +50,7 @@ impl From<RepositoryError> for TaskError {
 }
 
 // Decode at the boundary so invalid JSON fields use the same safe error contract as validation.
-fn decode_input<T: DeserializeOwned>(input: Option<Value>) -> Result<T, TaskError> {
+pub(crate) fn decode_input<T: DeserializeOwned>(input: Option<Value>) -> Result<T, TaskError> {
     let invalid = || TaskError::ValidationError { field: "input" };
     serde_json::from_value(input.ok_or_else(invalid)?).map_err(|_| invalid())
 }
@@ -70,6 +72,20 @@ where
     R: Runtime,
     T: Send + 'static,
 {
+    run_storage_operation(app, move |data_dir| {
+        with_active_repository(data_dir, behavior, operation)
+    })
+    .await
+}
+
+pub(crate) async fn run_storage_operation<R, T>(
+    app: AppHandle<R>,
+    operation: impl FnOnce(&Path) -> Result<T, RepositoryError> + Send + 'static,
+) -> Result<T, TaskError>
+where
+    R: Runtime,
+    T: Send + 'static,
+{
     let database = app
         .try_state::<DatabaseState>()
         .ok_or(TaskError::DatabaseUnavailable)?;
@@ -77,10 +93,10 @@ where
         .ready_data_dir()
         .await
         .ok_or(TaskError::DatabaseUnavailable)?;
-    spawn_blocking(move || with_active_repository(&data_dir, behavior, operation))
+    spawn_blocking(move || operation(&data_dir))
         .await
         .map_err(|error| {
-            eprintln!("Task storage worker failed: {error}");
+            eprintln!("Local storage worker failed: {error}");
             TaskError::StorageError
         })?
         .map_err(Into::into)

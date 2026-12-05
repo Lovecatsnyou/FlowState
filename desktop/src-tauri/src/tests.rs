@@ -291,3 +291,124 @@ fn task_ipc_reports_database_and_profile_errors_without_details() {
         Err(json!({"code":"database_unavailable"})),
     );
 }
+
+fn weekly_minutes() -> Value {
+    json!({
+        "monday": 180, "tuesday": 180, "wednesday": 180, "thursday": 180,
+        "friday": 180, "saturday": 180, "sunday": 180
+    })
+}
+
+#[test]
+fn study_preferences_ipc_reads_defaults_and_persists_the_week_after_restart() {
+    let directory = tempdir().unwrap();
+    let path = directory.path();
+    let mut week = weekly_minutes();
+    week["monday"] = json!(0);
+    week["sunday"] = json!(720);
+    {
+        let (_app, window) = test_window(Some(path));
+        assert_eq!(
+            invoke(&window, "get_study_preferences", json!({}), false),
+            Ok(weekly_minutes())
+        );
+        assert_eq!(
+            invoke(
+                &window,
+                "save_study_preferences",
+                json!({"input": week}),
+                false
+            ),
+            Ok(week.clone()),
+        );
+    }
+    assert_eq!(
+        request("get_study_preferences", Some(path), false),
+        Ok(week)
+    );
+}
+
+#[test]
+fn study_preferences_ipc_rejects_bad_weeks_without_a_partial_write() {
+    let directory = tempdir().unwrap();
+    let (_app, window) = test_window(Some(directory.path()));
+    for minutes in [json!(-1), json!(721), json!(15.5), json!(null), json!("60")] {
+        let mut input = weekly_minutes();
+        input["saturday"] = minutes;
+        assert_eq!(
+            invoke(
+                &window,
+                "save_study_preferences",
+                json!({"input": input}),
+                false
+            ),
+            Err(json!({"code": "validation_error", "field": "input"})),
+        );
+    }
+
+    let mut missing = weekly_minutes();
+    missing.as_object_mut().unwrap().remove("sunday");
+    let mut foreign_profile = weekly_minutes();
+    foreign_profile["profileId"] = json!("foreign");
+    for input in [missing, foreign_profile] {
+        assert_eq!(
+            invoke(
+                &window,
+                "save_study_preferences",
+                json!({"input": input}),
+                false
+            ),
+            Err(json!({"code": "validation_error", "field": "input"})),
+        );
+    }
+
+    assert_eq!(
+        invoke(&window, "get_study_preferences", json!({}), false),
+        Ok(weekly_minutes()),
+    );
+}
+
+#[test]
+fn study_preferences_ipc_denies_remote_origins_and_reports_unavailable_database() {
+    let directory = tempdir().unwrap();
+    assert!(request("get_study_preferences", Some(directory.path()), true).is_err());
+    let (_app, window) = test_window(Some(directory.path()));
+    assert!(
+        invoke(
+            &window,
+            "save_study_preferences",
+            json!({"input": weekly_minutes()}),
+            true
+        )
+        .is_err()
+    );
+    assert_eq!(
+        request("get_study_preferences", None, false),
+        Err(json!({"code": "database_unavailable"})),
+    );
+}
+
+#[test]
+fn study_preferences_ipc_rejects_an_ambiguous_profile() {
+    let directory = tempdir().unwrap();
+    let path = directory.path();
+    database::initialize(path).unwrap();
+    let connection = database::open_existing(path).unwrap();
+    connection
+        .execute(
+            "INSERT INTO profiles (id) VALUES ('11111111-1111-4111-8111-111111111111')",
+            [],
+        )
+        .unwrap();
+    drop(connection);
+    let (_app, window) = test_window(Some(path));
+    for (command, body) in [
+        ("get_study_preferences", json!({})),
+        ("save_study_preferences", json!({"input": weekly_minutes()})),
+    ] {
+        assert_eq!(
+            invoke(&window, command, body, false),
+            Err(json!({"code": "profile_unavailable"})),
+        );
+    }
+}

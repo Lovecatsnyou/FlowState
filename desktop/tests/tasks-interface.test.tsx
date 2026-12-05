@@ -2,6 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "../src/components/layout/AppShell";
+import { defaultPreferences, weekdays, type StudyPreferences } from "../src/domain/planning/study-preferences";
+import { todayKey } from "../src/domain/planning/task-calendar";
 import type { Task } from "../src/domain/task";
 
 const ipc = vi.hoisted(() => vi.fn<(command: string, args?: Record<string, unknown>) => Promise<unknown>>());
@@ -49,6 +51,8 @@ const list = vi.fn<() => Promise<Task[]>>();
 const create = vi.fn<() => Promise<Task>>();
 const update = vi.fn<() => Promise<Task>>();
 const remove = vi.fn<() => Promise<string>>();
+const loadPreferences = vi.fn<() => Promise<StudyPreferences>>();
+const savePreferences = vi.fn<(input: StudyPreferences) => Promise<StudyPreferences>>();
 
 beforeAll(() => {
   // jsdom provides the element but does not implement the modal top layer.
@@ -63,7 +67,9 @@ beforeEach(() => {
   create.mockReset().mockResolvedValue(algebra);
   update.mockReset().mockResolvedValue(algebra);
   remove.mockReset().mockResolvedValue(algebra.id);
-  ipc.mockReset().mockImplementation(async (command) => {
+  loadPreferences.mockReset().mockResolvedValue({ ...defaultPreferences });
+  savePreferences.mockReset().mockImplementation(async (input) => input);
+  ipc.mockReset().mockImplementation(async (command, args) => {
     switch (command) {
       case "get_database_status": return { storage: "sqlite", state: "ready", schemaVersion: 1 };
       case "get_app_info": return { name: "FlowState", version: "0.1.0", os: "linux", arch: "x86_64" };
@@ -71,6 +77,8 @@ beforeEach(() => {
       case "create_task": return create();
       case "update_task": return update();
       case "delete_task": return remove();
+      case "get_study_preferences": return loadPreferences();
+      case "save_study_preferences": return savePreferences(args?.input as StudyPreferences);
       default: throw new Error("Unexpected command: " + command);
     }
   });
@@ -109,7 +117,9 @@ async function fillNewTask(user: ReturnType<typeof userEvent.setup>) {
   await user.type(dialog.getByLabelText("Название"), " Алгебра ");
   await user.type(dialog.getByLabelText("Предмет"), " Математика ");
   fireEvent.change(dialog.getByLabelText("Дедлайн"), { target: { value: "2026-03-08" } });
-  await user.type(dialog.getByLabelText("Время (мин)"), "45");
+  const minutes = dialog.getByLabelText("Время (мин)");
+  await user.clear(minutes);
+  await user.type(minutes, "45");
   return dialog;
 }
 
@@ -338,5 +348,90 @@ describe("Экран задач", () => {
     await user.click(screen.getByRole("button", { name: "Главная" }));
     await screen.findByText("Rust подключён");
     expect(screen.getByText("Версия схемы SQLite")).toBeTruthy();
+  });
+});
+
+describe("доступность и расчёт учебного плана", () => {
+  it("предлагает оценку при создании и учитывает ручную правку", async () => {
+    const user = await start();
+    await user.click(screen.getByRole("button", { name: "Новая задача" }));
+    const dialog = within(screen.getByRole("dialog"));
+    const title = dialog.getByLabelText("Название");
+    const minutes = dialog.getByLabelText<HTMLInputElement>("Время (мин)");
+    await user.type(title, "Прочитать главу");
+    expect(minutes.value).toBe("45");
+    await user.clear(title);
+    await user.type(title, "Сдать ЛР");
+    expect(minutes.value).toBe("120");
+    await user.clear(minutes);
+    await user.type(minutes, "25");
+    await user.clear(title);
+    await user.type(title, "Курсовая работа");
+    expect(minutes.value).toBe("25");
+    await user.type(dialog.getByLabelText("Предмет"), "Физика");
+    fireEvent.change(dialog.getByLabelText("Дедлайн"), { target: { value: "2026-03-08" } });
+    await user.click(dialog.getByRole("button", { name: "Создать задачу" }));
+    expect(calls("create_task")[0]?.[1]).toMatchObject({ input: { estimatedMinutes: 25 } });
+  });
+
+  it("сохраняет время существующей задачи при переименовании", async () => {
+    const user = await start([algebra]);
+    await user.click(screen.getByRole("button", { name: "Редактировать: Задачи по алгебре" }));
+    const dialog = within(screen.getByRole("dialog"));
+    const title = dialog.getByLabelText("Название");
+    await user.clear(title);
+    await user.type(title, "Курсовая работа");
+    expect(dialog.getByLabelText<HTMLInputElement>("Время (мин)").value).toBe("45");
+    await user.click(dialog.getByRole("button", { name: "Сохранить изменения" }));
+    expect(calls("update_task")[0]?.[1]).toEqual({ id: algebra.id, input: { title: "Курсовая работа" } });
+  });
+
+  it("пересчитывает недельный план с подтверждённой доступностью и обновлённым статусом", async () => {
+    const date = new Date();
+    const day = weekdays[(date.getDay() + 6) % 7];
+    const label = new Intl.DateTimeFormat("ru-RU", { weekday: "long" }).format(date);
+    const task = { ...algebra, deadline: todayKey(date), estimatedMinutes: 90 };
+    const user = await start([task]);
+    await user.click(screen.getByRole("button", { name: "Планировщик" }));
+    await screen.findByText("План 90 из 180 мин");
+
+    await user.click(screen.getByRole("button", { name: "Настройки" }));
+    const field = screen.getByRole("spinbutton", { name: new RegExp(label, "i") });
+    await user.clear(field);
+    await user.type(field, "30");
+    await user.click(screen.getByRole("button", { name: "Сохранить доступность" }));
+    await screen.findByText("Доступность сохранена.");
+    expect(calls("save_study_preferences")[0]?.[1]).toEqual({ input: { ...defaultPreferences, [day]: 30 } });
+
+    await user.click(screen.getByRole("button", { name: "Планировщик" }));
+    await screen.findByText("План 30 из 30 мин");
+    expect(screen.getByText(/Не хватает доступного времени · 60 мин/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Задачи" }));
+    update.mockResolvedValueOnce({ ...task, status: "completed" });
+    await user.selectOptions(screen.getByLabelText("Статус: Задачи по алгебре"), "completed");
+    await user.click(screen.getByRole("button", { name: "Планировщик" }));
+    await screen.findByText("План 0 из 30 мин");
+    expect(screen.queryByRole("heading", { name: "Нераспределённое время" })).toBeNull();
+  });
+
+  it("показывает ошибку IPC, повторяет чтение и сохраняет черновик при ошибке записи", async () => {
+    loadPreferences.mockRejectedValueOnce({ code: "database_unavailable" });
+    savePreferences.mockRejectedValueOnce({ code: "storage_error" });
+    const user = await start();
+    await user.click(screen.getByRole("button", { name: "Настройки" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("SQLite недоступна");
+    await user.click(screen.getByRole("button", { name: "Повторить загрузку" }));
+    const monday = await screen.findByLabelText<HTMLInputElement>("Понедельник");
+    await user.clear(monday);
+    await user.type(monday, "721");
+    await user.click(screen.getByRole("button", { name: "Сохранить доступность" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("от 0 до 720");
+    expect(calls("save_study_preferences")).toHaveLength(0);
+    await user.clear(monday);
+    await user.type(monday, "15");
+    await user.click(screen.getByRole("button", { name: "Сохранить доступность" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("операцию с SQLite");
+    expect(monday.value).toBe("15");
+    expect(calls("get_study_preferences")).toHaveLength(2);
   });
 });

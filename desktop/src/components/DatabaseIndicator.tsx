@@ -9,6 +9,8 @@ const databaseErrors: Record<DatabaseErrorCode, string> = {
   migration_failed: "Не удалось подготовить схему SQLite",
 };
 
+const compactStatus = { loading: "Проверка…", connected: "Готова", failed: "Ошибка" };
+
 export function DatabaseIndicator({ connection }: { connection: DatabaseConnection }) {
   let label: string;
   let status: "loading" | "connected" | "failed";
@@ -28,9 +30,10 @@ export function DatabaseIndicator({ connection }: { connection: DatabaseConnecti
   }
 
   return (
-    <p className="connection__status" data-status={status} role="status">
+    <p className="connection__status database-status" data-status={status} role="status" title={label}>
       <span className="connection__dot" aria-hidden="true" />
-      {label}
+      <span className="database-status__label">{label}</span>
+      <span className="database-status__compact" aria-hidden="true">SQLite<br />{compactStatus[status]}</span>
     </p>
   );
 }

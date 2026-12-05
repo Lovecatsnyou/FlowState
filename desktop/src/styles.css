@@ -134,16 +134,20 @@ h2 { line-height: 1.24; }
 .connection__status[data-status="failed"] { color: var(--danger); }
 .connection button { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--primary); background: var(--surface); }
 .connection button:hover { background: var(--primary-soft); }
+.database-status__compact { display: none; }
 
 @media (max-width: 700px) {
-  .app-shell { grid-template-columns: 56px minmax(0, 1fr); }
+  .app-shell { grid-template-columns: 68px minmax(0, 1fr); }
   .sidebar { padding: 18px 7px 12px; gap: 20px; }
   .brand { padding-inline: 0; justify-content: center; }
   .nav-item { justify-content: center; padding-inline: 0; }
   .brand__name, .nav-item__label, .sidebar__group { display: none; }
   .sidebar__local { padding: 12px 0 0; justify-items: center; }
   .sidebar__mode { font-size: 9px; text-align: center; }
-  .sidebar__local .connection__status { justify-content: center; font-size: 0; gap: 0; }
+  .sidebar__local .database-status { justify-content: center; gap: 0; font-size: 9px; text-align: center; }
+  .sidebar__local .connection__dot { display: none; }
+  .sidebar__local .database-status__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .sidebar__local .database-status__compact { display: block; }
   .page { padding-block: 24px; }
 }
 
@@ -261,7 +265,7 @@ h2 { line-height: 1.24; }
 .button--danger { color: white; border-color: var(--danger); background: var(--danger); }
 .button--danger:hover:not(:disabled) { color: white; background: #882331; }
 
-@media (max-width: 950px) and (min-width: 701px), (max-width: 682px) {
+@media (max-width: 950px) {
   .task-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .task-columns--header { display: none; }
   .task-row:first-child { border-top: 0; }
@@ -296,7 +300,7 @@ h2 { line-height: 1.24; }
 .search-field input { padding-left: 32px; }
 .search-field input::placeholder { color: var(--soft-text); opacity: 1; }
 
-@media (max-width: 860px) and (min-width: 701px), (max-width: 650px) {
+@media (max-width: 860px) {
   .task-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .task-filters__search { grid-column: 1 / -1; }
+  .task-filters__search, .task-filters__sort { grid-column: 1 / -1; }
 }

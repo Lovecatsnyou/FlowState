@@ -35,7 +35,7 @@ export function TaskFilters({ value, onChange }: { value: Filters; onChange: (va
           {taskPriorities.map((priority) => <option value={priority} key={priority}>{priority}</option>)}
         </select>
       </label>
-      <label className="form-field">
+      <label className="form-field task-filters__sort">
         Сортировка
         <select value={value.sort} onChange={(event) => {
           const sort = sorting.find((item) => item === event.target.value);

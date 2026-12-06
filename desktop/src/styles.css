@@ -436,3 +436,17 @@ h2 { line-height: 1.24; }
 .planner-day-header { font-size: 13px; }
 .planner-day-header time { margin-inline-end: auto; }
 .planner-day > p { padding-top: 5px; font-size: 13px; }
+
+.account-panel {
+  display: grid;
+  gap: 1rem;
+  padding: 1.25rem;
+  max-width: 46rem;
+}
+
+.account-panel p { margin: 0; }
+.account-email { overflow-wrap: anywhere; font-weight: 600; }
+.account-form { display: grid; gap: 0.9rem; max-width: 28rem; }
+.account-actions { display: flex; flex-wrap: wrap; gap: 0.65rem; }
+.account-actions:empty { display: none; }
+.account-actions .button { max-width: 100%; white-space: normal; }

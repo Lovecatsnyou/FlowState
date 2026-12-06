@@ -118,3 +118,19 @@ jobs:
           BUNDLES: ${{ matrix.bundles }}
           APPLE_SIGNING_IDENTITY: '-'
         run: npm run tauri bundle -- --ci --target "$TARGET" --bundles "$BUNDLES"
+
+      - name: Stage packages and calculate SHA-256 checksums
+        id: artifact
+        working-directory: desktop
+        env:
+          TARGET: ${{ matrix.target }}
+        run: node scripts/collect-bundles.mjs
+
+      - name: Upload packages for internal testing
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.artifact.outputs.name }}
+          path: ${{ steps.artifact.outputs.path }}
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

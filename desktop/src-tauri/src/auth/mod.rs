@@ -129,14 +129,6 @@ pub(crate) struct Auth {
 
 impl Auth {
     pub(crate) fn new(path: PathBuf) -> Self {
-        let lease = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(path.join("storage/auth.lock"))
-            .ok()
-            .filter(|file| file.try_lock().is_ok());
         let url = env::var("FLOWSTATE_SUPABASE_URL").ok();
         let key = env::var("FLOWSTATE_SUPABASE_PUBLIC_KEY").ok();
         let mut auth = Self {
@@ -148,7 +140,7 @@ impl Auth {
                 .ok()
                 .map(|store| Box::new(store) as Box<dyn Vault>),
             path,
-            lease,
+            lease: None,
             session: None,
             storage_warning: false,
             remote_revoked: None,
@@ -167,10 +159,11 @@ impl Auth {
         auth
     }
 
-    pub(crate) fn status(&self) -> Result<AuthStatus, AuthError> {
+    pub(crate) fn status(&mut self) -> Result<AuthStatus, AuthError> {
+        let has_lease = self.try_acquire_lease();
         let context = profiles::context(&self.path)?;
         let guest = context.profile.active_id == context.profile.guest_id;
-        let mut phase = if self.lease.is_none() {
+        let mut phase = if !has_lease {
             Phase::Busy
         } else if self.api.is_none() {
             self.configuration
@@ -204,11 +197,41 @@ impl Auth {
         })
     }
 
-    fn require_lease(&self) -> Result<(), AuthError> {
-        self.lease.as_ref().map(|_| ()).ok_or(AuthError::Busy)
+    fn try_acquire_lease(&mut self) -> bool {
+        if self.lease.is_some() {
+            return true;
+        }
+
+        let Ok(file) = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(self.path.join("storage/auth.lock"))
+        else {
+            return false;
+        };
+        if file.try_lock().is_err() {
+            return false;
+        }
+
+        // A previous owner may have rotated or removed the saved session.
+        // Status and refresh must start from the current SQLite marker.
+        self.lease = Some(file);
+        self.session = None;
+        self.phase = None;
+        self.storage_warning = false;
+        self.remote_revoked = None;
+        true
     }
 
-    fn online_context(&self) -> Result<profiles::AuthContext, AuthError> {
+    fn require_lease(&mut self) -> Result<(), AuthError> {
+        self.try_acquire_lease()
+            .then_some(())
+            .ok_or(AuthError::Busy)
+    }
+
+    fn online_context(&mut self) -> Result<profiles::AuthContext, AuthError> {
         self.require_lease()?;
         let context = profiles::context(&self.path)?;
         if self.api.is_none() || (context.origin.is_some() && self.origin != context.origin) {

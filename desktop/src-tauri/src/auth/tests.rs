@@ -112,7 +112,7 @@ fn service(path: &Path, api: &Arc<FakeApi>, vault: &Arc<FakeVault>) -> Auth {
         configuration: Phase::ConfigurationMissing,
         phase: None,
         vault: Some(Box::new(Arc::clone(vault))),
-        lease: Some(File::open(path.join("storage/flowstate.sqlite3")).unwrap()),
+        lease: None,
         session: None,
         storage_warning: false,
         remote_revoked: None,
@@ -241,6 +241,7 @@ fn signout_offline_cannot_restore_even_if_vault_remove_fails() {
     assert!(status.storage_warning);
     *vault.fail.lock().unwrap() = false;
     assert!(vault.load().unwrap().is_some());
+    drop(auth);
     let mut restarted = service(dir.path(), &api, &vault);
     assert_eq!(restarted.refresh().unwrap().phase, Phase::Guest);
 }
@@ -255,7 +256,8 @@ fn missing_vault_keeps_session_only_in_memory() {
     let status = auth.authenticate(credentials(), false).unwrap();
     assert!(status.storage_warning);
     auth.choose_profile(false).unwrap();
-    let restarted = service(dir.path(), &api, &vault);
+    drop(auth);
+    let mut restarted = service(dir.path(), &api, &vault);
     assert_eq!(restarted.status().unwrap().phase, Phase::Reauthenticate);
     assert_eq!(restarted.status().unwrap().local_profile, "account");
 }
@@ -338,16 +340,122 @@ fn rejects_restoration_when_provider_returns_a_different_identity() {
 }
 
 #[test]
-fn auth_file_lease_prevents_parallel_refresh_between_instances() {
+fn auth_file_lease_recovers_and_restores_the_latest_rotated_token() {
     let dir = tempdir().unwrap();
-    database::initialize(dir.path()).unwrap();
-    let first = Auth::new(dir.path().into());
-    let mut second = Auth::new(dir.path().into());
-    assert!(first.lease.is_some());
+    let api = Arc::new(FakeApi::default());
+    let vault = Arc::new(FakeVault::default());
+    let mut first = service(dir.path(), &api, &vault);
+    first.authenticate(credentials(), false).unwrap();
+    let account = first.choose_profile(false).unwrap();
+
+    let mut second = service(dir.path(), &api, &vault);
     assert_eq!(second.status().unwrap().phase, Phase::Busy);
     assert!(matches!(second.refresh(), Err(AuthError::Busy)));
+    assert!(matches!(second.sign_out(), Err(AuthError::Busy)));
+    assert_eq!(*api.rotate_count.lock().unwrap(), 0);
+
+    first.session.as_mut().unwrap().tokens.expires = Instant::now();
+    first.refresh().unwrap();
     drop(first);
-    assert!(Auth::new(dir.path().into()).lease.is_some());
+
+    let checking = second.status().unwrap();
+    assert_eq!(checking.phase, Phase::Checking);
+    assert_eq!(checking.profile_revision, account.profile_revision);
+    assert!(checking.email.is_none());
+    assert_eq!(second.refresh().unwrap().phase, Phase::Authenticated);
+    assert_eq!(*api.rotate_count.lock().unwrap(), 2);
+    assert_eq!(vault.load().unwrap().unwrap().refresh, "initial-next-next");
+
+    let mut third = service(dir.path(), &api, &vault);
+    assert!(matches!(third.refresh(), Err(AuthError::Busy)));
+}
+
+#[test]
+fn waiting_instance_observes_signout_and_never_restores_the_old_account() {
+    let dir = tempdir().unwrap();
+    let path = dir.path();
+    let api = Arc::new(FakeApi::default());
+    let vault = Arc::new(FakeVault::default());
+    let mut first = service(path, &api, &vault);
+    first.authenticate(credentials(), false).unwrap();
+    let account = first.choose_profile(true).unwrap();
+    let account_id = profiles::context(path).unwrap().profile.active_id;
+    let connection = database::open_existing(path).unwrap();
+    connection
+        .execute(
+            "INSERT INTO tasks (id,profile_id,title,subject,deadline,estimated_minutes)
+         VALUES ('12345678-1234-4234-8234-123456789abc', ?1,'Private','Math','2026-12-10',60)",
+            [&account_id],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "UPDATE study_preferences SET monday_minutes = 75 WHERE profile_id = ?1",
+            [&account_id],
+        )
+        .unwrap();
+
+    let mut second = service(path, &api, &vault);
+    assert_eq!(
+        second.status().unwrap().profile_revision,
+        account.profile_revision
+    );
+    assert!(matches!(second.choose_profile(true), Err(AuthError::Busy)));
+    *vault.fail.lock().unwrap() = true;
+    let guest = first.sign_out().unwrap();
+    assert_eq!(guest.remote_revoked, Some(true));
+
+    let waiting = second.status().unwrap();
+    assert_eq!(waiting.phase, Phase::Busy);
+    assert_eq!(waiting.local_profile, "guest");
+    assert_eq!(waiting.profile_revision, guest.profile_revision);
+    assert!(matches!(
+        profiles::with_active(
+            path,
+            TransactionBehavior::Deferred,
+            account.profile_revision,
+            |_, _| Ok(())
+        ),
+        Err(RepositoryError::ProfileChanged)
+    ));
+
+    drop(first);
+    *vault.fail.lock().unwrap() = false;
+    assert!(
+        vault.load().unwrap().is_some(),
+        "the previous vault entry survived"
+    );
+    let recovered = second.refresh().unwrap();
+    assert_eq!(recovered.phase, Phase::Guest);
+    assert_eq!(recovered.profile_revision, guest.profile_revision);
+    assert_eq!(*api.rotate_count.lock().unwrap(), 0);
+    assert!(second.session.is_none());
+    let (tasks, monday): (i64, i64) = profiles::with_active(
+        path,
+        TransactionBehavior::Deferred,
+        guest.profile_revision,
+        |connection, profile| {
+            Ok(connection.query_row(
+                "SELECT (SELECT count(*) FROM tasks WHERE profile_id = ?1), monday_minutes
+                 FROM study_preferences WHERE profile_id = ?1",
+                [&profile],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?)
+        },
+    )
+    .unwrap();
+    assert_eq!((tasks, monday), (0, 180));
+    assert_eq!(
+        second
+            .authenticate(credentials(), false)
+            .unwrap()
+            .local_profile,
+        "account"
+    );
+    assert_eq!(
+        profiles::context(path).unwrap().profile.active_id,
+        account_id
+    );
 }
 
 #[test]

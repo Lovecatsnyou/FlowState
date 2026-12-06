@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CreateTaskInput, Task, TaskId, UpdateTaskInput } from "../domain/task";
+import { isTaskError, type CreateTaskInput, type Task, type TaskId, type UpdateTaskInput } from "../domain/task";
 import { describeTaskError } from "../domain/task-display";
 import { createTask, deleteTask, listTasks, updateTask } from "../services/tasks";
 
@@ -17,7 +17,7 @@ function mergeSavedTask(tasks: Task[], task: Task): Task[] {
     : [...tasks, task];
 }
 
-export function useTasks(profileRevision = 0) {
+export function useTasks(profileRevision: number, onProfileChange: (revision: number) => void) {
   const [snapshot, setSnapshot] = useState<TaskSnapshot>({
     tasks: null, loading: true, error: null,
   });
@@ -35,10 +35,11 @@ export function useTasks(profileRevision = 0) {
       if (request === generation.current) setSnapshot({ tasks, loading: false, error: null });
     } catch (error) {
       if (request === generation.current) {
+        if (isTaskError(error) && error.code === "profile_changed") onProfileChange(profileRevision);
         setSnapshot((previous) => ({ ...previous, loading: false, error: describeTaskError(error) }));
       }
     }
-  }, [profileRevision]);
+  }, [profileRevision, onProfileChange]);
 
   useEffect(() => {
     void reload();
@@ -64,6 +65,9 @@ export function useTasks(profileRevision = 0) {
       }
       return { ok: true };
     } catch (error) {
+      if (request === generation.current && isTaskError(error) && error.code === "profile_changed") {
+        onProfileChange(profileRevision);
+      }
       return { ok: false, message: describeTaskError(error) };
     } finally {
       writeInFlight.current = false;

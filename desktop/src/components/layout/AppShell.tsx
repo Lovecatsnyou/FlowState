@@ -37,25 +37,26 @@ export function AppShell() {
       <main className="workspace">
         {section === "about" ? <HomePage />
           : section === "account" ? <AccountPage auth={auth} />
-          : auth.switching || auth.loading ? <section className="page">
+          : auth.switching || auth.loading || auth.profileOutdated ? <section className="page">
             <h1>{sectionLabels[section]}</h1>
             <p role="status">Загрузка локального профиля…</p>
           </section>
-          : <ProfileWorkspace key={auth.status?.profileRevision ?? 0}
-            revision={auth.status?.profileRevision ?? 0} today={today} section={section} navigate={setSection} />}
+          : <ProfileWorkspace key={auth.profileRevision} revision={auth.profileRevision}
+            today={today} section={section} navigate={setSection} onProfileChange={auth.reportProfileChange} />}
       </main>
     </div>
   );
 }
 
-function ProfileWorkspace({ revision, today, section, navigate }: {
+function ProfileWorkspace({ revision, today, section, navigate, onProfileChange }: {
   revision: number;
   today: ReturnType<typeof useLocalDate>;
   section: Section;
   navigate: (section: Section) => void;
+  onProfileChange: (revision: number) => void;
 }) {
-  const tasks = useTasks(revision);
-  const study = useStudyPreferences(revision);
+  const tasks = useTasks(revision, onProfileChange);
+  const study = useStudyPreferences(revision, onProfileChange);
   const planning = usePlanning(tasks, study, today);
 
   return <>

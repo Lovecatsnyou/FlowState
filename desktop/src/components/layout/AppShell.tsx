@@ -5,14 +5,14 @@ import { PlanningPreview } from "../planning/PlanningPreview";
 import { useLocalDate } from "../../hooks/useLocalDate";
 import { usePlanning } from "../../hooks/usePlanning";
 import { DashboardPage } from "../../pages/DashboardPage";
-import { Icon } from "../Icon";
+import { CalendarPage } from "../../pages/CalendarPage";
 import { useStudyPreferences } from "../../hooks/useStudyPreferences";
 import { useTasks } from "../../hooks/useTasks";
 import { TasksPage } from "../../pages/TasksPage";
 import { StudyPage } from "../../pages/StudyPage";
 import { HomePage } from "../../pages/HomePage";
 import { getDatabaseStatus } from "../../services/database-status";
-import { sectionLabels, Sidebar, type Section } from "./Sidebar";
+import { Sidebar, type Section } from "./Sidebar";
 
 export function AppShell() {
   const tasks = useTasks();
@@ -44,12 +44,9 @@ export function AppShell() {
         {section === "planner" && <PlanningPage title="Планировщик" data={planning}>
           {(view) => <PlanningPreview view={view} />}
         </PlanningPage>}
-        {section === "calendar" && (
-          <section className="page">
-            <h1>{sectionLabels.calendar}</h1>
-            <div className="section-notice"><Icon name="info" /> Раздел в разработке</div>
-          </section>
-        )}
+        {section === "calendar" && <PlanningPage title="Календарь" data={planning}>
+          {(view) => <CalendarPage view={view} />}
+        </PlanningPage>}
       </main>
     </div>
   );

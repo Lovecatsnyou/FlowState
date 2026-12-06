@@ -98,7 +98,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .nav-item svg { flex: none; }
 .nav-item:hover { background: #f0f4fc; color: var(--text); }
 .nav-item[aria-current="page"] { background: var(--primary-soft); color: var(--primary); }
-.sidebar__group { margin: 20px 11px 3px; color: var(--soft-text); font-size: 11px; font-weight: 650; }
 
 .sidebar__local {
   display: grid;
@@ -116,7 +115,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 h1, h2, p { margin: 0; }
 h1 { font-size: clamp(26px, 4vw, 36px); line-height: 1.12; letter-spacing: -.04em; }
 h2 { line-height: 1.24; }
-.section-notice { display: flex; align-items: center; gap: 10px; margin-top: 24px; color: var(--muted); }
 
 .home { min-height: 100vh; display: grid; place-items: center; padding: clamp(16px, 5vw, 40px); }
 .app-card { width: min(100%, 30rem); padding: clamp(20px, 5vw, 36px); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
@@ -141,7 +139,7 @@ h2 { line-height: 1.24; }
   .sidebar { padding: 18px 7px 12px; gap: 20px; }
   .brand { padding-inline: 0; justify-content: center; }
   .nav-item { justify-content: center; padding-inline: 0; }
-  .brand__name, .nav-item__label, .sidebar__group { display: none; }
+  .brand__name, .nav-item__label { display: none; }
   .sidebar__local { padding: 12px 0 0; justify-items: center; }
   .sidebar__mode { font-size: 9px; text-align: center; }
   .sidebar__local .database-status { justify-content: center; gap: 0; font-size: 9px; text-align: center; }
@@ -388,4 +386,52 @@ h2 { line-height: 1.24; }
 }
 @media (max-width: 490px) {
   .workload-day { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.calendar-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, .56fr); gap: 16px; align-items: start; }
+.calendar-layout > * { min-width: 0; }
+.calendar-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.calendar-toolbar h2 { text-transform: capitalize; }
+.calendar-grid { border-collapse: separate; border-spacing: 3px; table-layout: fixed; width: 100%; }
+.calendar-grid th { color: var(--muted); font-weight: 600; font-size: 12px; }
+.calendar-grid td { padding: 0; vertical-align: top; }
+.calendar-blank { border-radius: 6px; background: var(--canvas); }
+.calendar-day {
+  width: 100%;
+  min-height: 57px;
+  padding: 4px;
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 620;
+  font-size: 14px;
+}
+.calendar-day:hover, .calendar-day[aria-current="date"] { border-color: var(--primary); }
+.calendar-day[aria-current="date"] time { text-decoration: underline; text-underline-offset: 3px; }
+.calendar-day[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); }
+.calendar-grid td[data-outside="true"] .calendar-day:not([aria-pressed="true"]) { color: var(--muted); background: var(--canvas); }
+.calendar-marker, .calendar-legend { display: flex; gap: 3px; align-items: center; color: var(--primary); }
+.calendar-marker { max-width: 100%; font-size: 11px; line-height: 1.2; }
+.calendar-marker svg { width: 12px; height: 12px; flex: none; }
+.calendar-legend { flex-wrap: wrap; font-size: 13px; }
+.calendar-legend svg { width: 16px; height: 16px; }
+.calendar-jump { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.calendar-jump label { flex: 1 1 130px; }
+.calendar-jump .field-error { flex-basis: 100%; }
+.calendar-details h3 { margin: 0; font-size: 15px; }
+
+@media (max-width: 1140px) {
+  .calendar-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 490px) {
+  .calendar-month { padding: 10px; }
+  .calendar-grid { border-spacing: 2px; }
+  .calendar-day { min-height: 49px; justify-items: center; padding: 2px 0; font-size: 12px; }
+  .calendar-marker { font-size: 10px; gap: 1px; }
+  .calendar-marker svg { width: 10px; height: 10px; }
 }

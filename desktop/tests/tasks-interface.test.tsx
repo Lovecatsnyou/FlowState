@@ -343,11 +343,11 @@ describe("Экран задач", () => {
     expect(calls("list_tasks")).toHaveLength(2);
   });
 
-  it("сохраняет диагностику и явно отмечает будущие разделы", async () => {
+  it("сохраняет диагностику в отдельном доступном разделе", async () => {
     const user = await start();
-    await user.click(screen.getByRole("button", { name: "Календарь — в разработке" }));
+    await user.click(screen.getByRole("button", { name: "Календарь" }));
     expect(screen.getByRole("heading", { name: "Календарь" })).toBeTruthy();
-    expect(screen.getByText("Раздел в разработке")).toBeTruthy();
+    expect(await screen.findByRole("table")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "О приложении" }));
     await screen.findByText("Rust подключён");
     expect(screen.getByText("Версия схемы SQLite")).toBeTruthy();

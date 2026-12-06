@@ -31,6 +31,7 @@ export function describeTaskError(error: unknown): string {
     case "task_not_found": return "Задача больше не доступна. Обновите список.";
     case "database_unavailable": return "Локальная база SQLite недоступна.";
     case "profile_unavailable": return "Не удалось определить локальный профиль.";
+    case "profile_changed": return "Локальный профиль изменился. Вернитесь к списку и повторите действие.";
     case "storage_error": return "Не удалось выполнить операцию с SQLite. Повторите попытку.";
   }
 }

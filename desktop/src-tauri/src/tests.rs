@@ -14,12 +14,14 @@ use super::{commands::database_status::DatabaseState, with_commands};
 use crate::database;
 
 fn test_window(data_dir: Option<&Path>) -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
-    let mut builder = with_commands(mock_builder());
+    let mut builder =
+        with_commands(mock_builder()).manage(crate::commands::auth::AuthState::default());
     if let Some(path) = data_dir {
         builder = builder.manage(DatabaseState::start(Ok(path.to_path_buf())));
     }
     let app = builder
-        .build(tauri::generate_context!())
+        // The mock context still loads app config and ACLs without embedding a second macOS plist.
+        .build(tauri::generate_context!(test = true))
         .expect("FlowState test app should build");
     let main_window = app
         .config()
@@ -98,7 +100,7 @@ fn database_status_returns_ready_after_real_initialization() {
         Ok(json!({
             "storage": "sqlite",
             "state": "ready",
-            "schemaVersion": 1,
+            "schemaVersion": 2,
         }))
     );
     assert!(directory.path().join("storage/flowstate.sqlite3").is_file());
@@ -125,14 +127,14 @@ fn database_status_reports_an_incompatible_schema_version() {
     database::initialize(directory.path()).unwrap();
     let database =
         rusqlite::Connection::open(directory.path().join("storage/flowstate.sqlite3")).unwrap();
-    database.pragma_update(None, "user_version", 2).unwrap();
+    database.pragma_update(None, "user_version", 3).unwrap();
     drop(database);
     assert_eq!(
         request("get_database_status", Some(directory.path()), false),
         Ok(json!({
             "storage": "sqlite",
             "state": "error",
-            "schemaVersion": 2,
+            "schemaVersion": 3,
             "error": "incompatible_schema",
         }))
     );
@@ -273,10 +275,7 @@ fn task_ipc_reports_database_and_profile_errors_without_details() {
     {
         let connection = database::open_existing(path).unwrap();
         connection
-            .execute(
-                "INSERT INTO profiles (id) VALUES ('46b2d42c-66dc-4e4b-ac5f-743481333732')",
-                [],
-            )
+            .execute("DELETE FROM local_profile_state", [])
             .unwrap();
     }
     let (_app, ambiguous) = test_window(Some(path));
@@ -285,7 +284,7 @@ fn task_ipc_reports_database_and_profile_errors_without_details() {
         Err(json!({"code":"profile_unavailable"})),
     );
     let connection = database::open_existing(path).unwrap();
-    connection.pragma_update(None, "user_version", 2).unwrap();
+    connection.pragma_update(None, "user_version", 3).unwrap();
     assert_eq!(
         invoke(&ambiguous, "list_tasks", json!({}), false),
         Err(json!({"code":"database_unavailable"})),
@@ -396,7 +395,7 @@ fn study_preferences_ipc_rejects_an_ambiguous_profile() {
     let connection = database::open_existing(path).unwrap();
     connection
         .execute(
-            "INSERT INTO profiles (id) VALUES ('11111111-1111-4111-8111-111111111111')",
+            "UPDATE profiles SET supabase_user_id = '11111111-1111-4111-8111-111111111111'",
             [],
         )
         .unwrap();
@@ -410,5 +409,45 @@ fn study_preferences_ipc_rejects_an_ambiguous_profile() {
             invoke(&window, command, body, false),
             Err(json!({"code": "profile_unavailable"})),
         );
+    }
+}
+
+#[test]
+fn auth_commands_deny_remote_origins_and_reject_identity_injection() {
+    let dir = tempdir().unwrap();
+    let (_app, window) = test_window(Some(dir.path()));
+    for command in [
+        "get_auth_status",
+        "sign_in",
+        "sign_up",
+        "refresh_auth_session",
+        "link_guest_profile",
+        "use_account_profile",
+        "sign_out",
+    ] {
+        let error = invoke(&window, command, json!({}), true).unwrap_err();
+        assert!(
+            error
+                .as_str()
+                .is_some_and(|text| text.contains("not allowed")),
+            "{command}: {error}"
+        );
+    }
+    assert_eq!(
+        invoke(
+            &window,
+            "sign_in",
+            json!({
+                "input": {"email":"student@example.test", "password":"placeholder", "supabaseUserId":"arbitrary"}
+            }),
+            false
+        ),
+        Err(json!({"code":"invalid_input"}))
+    );
+    let state = invoke(&window, "get_auth_status", json!({}), false).unwrap();
+    assert_eq!(state["localProfile"], "guest");
+    assert_eq!(state["profileRevision"], 0);
+    for field in ["accessToken", "refreshToken", "password", "supabaseUserId"] {
+        assert!(state.get(field).is_none());
     }
 }

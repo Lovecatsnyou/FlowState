@@ -19,7 +19,8 @@ fn test_window(data_dir: Option<&Path>) -> (App<MockRuntime>, WebviewWindow<Mock
         builder = builder.manage(DatabaseState::start(Ok(path.to_path_buf())));
     }
     let app = builder
-        .build(tauri::generate_context!())
+        // The mock context still loads app config and ACLs without embedding a second macOS plist.
+        .build(tauri::generate_context!(test = true))
         .expect("FlowState test app should build");
     let main_window = app
         .config()

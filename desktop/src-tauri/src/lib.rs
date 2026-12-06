@@ -25,16 +25,24 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         commands::tasks::delete_task,
         commands::study_preferences::get_study_preferences,
         commands::study_preferences::save_study_preferences,
+        commands::sync::get_sync_status,
+        commands::sync::enable_sync,
+        commands::sync::disable_sync,
+        commands::sync::synchronize_now,
+        commands::sync::list_sync_conflicts,
+        commands::sync::resolve_sync_conflict,
     ])
 }
 
 pub fn run() {
     with_commands(tauri::Builder::default())
         .manage(commands::auth::AuthState::default())
+        .manage(sync::Worker::default())
         .setup(|app| {
             app.manage(commands::database_status::DatabaseState::start(
                 app.path().app_local_data_dir(),
             ));
+            commands::sync::start(app.handle().clone());
             Ok(())
         })
         .run(tauri::generate_context!())

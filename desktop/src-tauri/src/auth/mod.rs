@@ -9,13 +9,17 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
 use uuid::Uuid;
 
 use self::{
     api::{AuthApi, Credentials, Supabase, Tokens},
     vault::{SavedSession, SystemVault, Vault},
 };
-use crate::repositories::{profiles, tasks::RepositoryError};
+use crate::{
+    repositories::{profiles, tasks::RepositoryError},
+    sync::{Endpoint, Profile, SyncError},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "code", rename_all = "snake_case")]
@@ -114,6 +118,12 @@ impl Session {
     }
 }
 
+pub(crate) struct SyncAuthorization {
+    pub(crate) endpoint: Endpoint,
+    pub(crate) access: String,
+    pub(crate) cancelled: watch::Receiver<bool>,
+}
+
 pub(crate) struct Auth {
     path: PathBuf,
     origin: Option<String>,
@@ -122,6 +132,7 @@ pub(crate) struct Auth {
     phase: Option<Phase>,
     vault: Option<Box<dyn Vault>>,
     lease: Option<File>,
+    sync_cancel: watch::Sender<bool>,
     session: Option<Session>,
     storage_warning: bool,
     remote_revoked: Option<bool>,
@@ -141,6 +152,7 @@ impl Auth {
                 .map(|store| Box::new(store) as Box<dyn Vault>),
             path,
             lease: None,
+            sync_cancel: watch::channel(false).0,
             session: None,
             storage_warning: false,
             remote_revoked: None,
@@ -217,6 +229,7 @@ impl Auth {
 
         // A previous owner may have rotated or removed the saved session.
         // Status and refresh must start from the current SQLite marker.
+        self.cancel_sync();
         self.lease = Some(file);
         self.session = None;
         self.phase = None;
@@ -245,6 +258,55 @@ impl Auth {
             .as_deref()
             .zip(self.origin.as_deref())
             .ok_or(AuthError::Configuration)
+    }
+
+    fn cancel_sync(&mut self) {
+        self.sync_cancel.send_replace(true);
+        self.sync_cancel = watch::channel(false).0;
+    }
+
+    pub(crate) fn authorize_sync(
+        &mut self,
+        profile: &Profile,
+        force_refresh: bool,
+    ) -> Result<SyncAuthorization, SyncError> {
+        let context = self.online_context().map_err(sync_error)?;
+        if context.profile.revision != profile.revision || context.profile.active_id != profile.id {
+            return Err(SyncError::ProfileChanged);
+        }
+        if profile.user.is_none() || profile.origin.is_none() || profile.origin != self.origin {
+            return Err(SyncError::Authentication);
+        }
+        let known_subject = self
+            .session
+            .as_ref()
+            .map(|session| session.subject.to_string())
+            .or_else(|| context.saved.as_ref().map(|(_, subject)| subject.clone()));
+        if known_subject != profile.user {
+            return Err(SyncError::Authentication);
+        }
+        if force_refresh && self.session.is_some() {
+            self.phase = Some(Phase::OfflineLocal);
+        }
+        self.refresh().map_err(sync_error)?;
+        let session = self
+            .session
+            .as_ref()
+            .filter(|session| {
+                self.verified()
+                    && profile.user.as_deref() == Some(session.subject.to_string().as_str())
+            })
+            .ok_or(SyncError::Authentication)?;
+        let endpoint = self
+            .api
+            .as_ref()
+            .and_then(|api| api.sync_endpoint())
+            .ok_or(SyncError::Configuration)?;
+        Ok(SyncAuthorization {
+            endpoint,
+            access: session.tokens.access.clone(),
+            cancelled: self.sync_cancel.subscribe(),
+        })
     }
 
     fn verified(&self) -> bool {
@@ -388,6 +450,7 @@ impl Auth {
             .as_ref()
             .map(|s| s.subject.to_string())
             .or_else(|| context.saved.map(|(_, subject)| subject));
+        self.cancel_sync();
         self.session = None;
         self.phase = Some(Phase::Reauthenticate);
         if let Some(subject) = subject {
@@ -418,6 +481,7 @@ impl Auth {
         let session = self.session.as_ref().ok_or(AuthError::InvalidSession)?;
         let (_, origin) = self.endpoint()?;
         profiles::choose_account(&self.path, origin, &session.subject.to_string(), link_guest)?;
+        self.cancel_sync();
         self.status()
     }
 
@@ -436,6 +500,7 @@ impl Auth {
         };
         // Revoke the local restoration marker before touching external systems.
         profiles::sign_out(&self.path)?;
+        self.cancel_sync();
         let session = self.session.take();
         self.phase = None;
         self.forget();
@@ -462,6 +527,18 @@ impl Auth {
                 })
         });
         self.status()
+    }
+}
+
+fn sync_error(error: AuthError) -> SyncError {
+    match error {
+        AuthError::Busy => SyncError::Busy,
+        AuthError::Configuration => SyncError::Configuration,
+        AuthError::RateLimited => SyncError::RateLimited,
+        AuthError::Network => SyncError::Network,
+        AuthError::Protocol => SyncError::Protocol,
+        AuthError::LocalProfile => SyncError::LocalStorage,
+        _ => SyncError::Authentication,
     }
 }
 

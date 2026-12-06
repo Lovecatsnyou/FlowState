@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use rusqlite::{TransactionBehavior, params};
+use rusqlite::{Connection, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -48,41 +48,74 @@ pub(crate) fn load(data_dir: &Path, revision: i64) -> Result<StudyPreferences, R
     )
 }
 
+impl StudyPreferences {
+    pub(crate) fn defaults() -> Self {
+        Self {
+            monday: 180,
+            tuesday: 180,
+            wednesday: 180,
+            thursday: 180,
+            friday: 180,
+            saturday: 180,
+            sunday: 180,
+        }
+    }
+
+    fn minutes(&self) -> [i64; 7] {
+        [
+            self.monday,
+            self.tuesday,
+            self.wednesday,
+            self.thursday,
+            self.friday,
+            self.saturday,
+            self.sunday,
+        ]
+    }
+
+    pub(crate) fn valid(&self) -> bool {
+        self.minutes().iter().all(|value| (0..=720).contains(value))
+    }
+
+    pub(crate) fn write(&self, connection: &Connection, profile_id: &str) -> rusqlite::Result<()> {
+        let [
+            monday,
+            tuesday,
+            wednesday,
+            thursday,
+            friday,
+            saturday,
+            sunday,
+        ] = self.minutes();
+        let changes = connection.execute(
+            "UPDATE study_preferences SET monday_minutes = ?1, tuesday_minutes = ?2,
+              wednesday_minutes = ?3, thursday_minutes = ?4, friday_minutes = ?5,
+              saturday_minutes = ?6, sunday_minutes = ?7 WHERE profile_id = ?8",
+            params![
+                monday, tuesday, wednesday, thursday, friday, saturday, sunday, profile_id
+            ],
+        )?;
+        if changes != 1 {
+            return Err(rusqlite::Error::QueryReturnedNoRows);
+        }
+        Ok(())
+    }
+}
+
 pub(crate) fn save(
     data_dir: &Path,
     revision: i64,
     input: StudyPreferences,
 ) -> Result<StudyPreferences, RepositoryError> {
-    let minutes = [
-        input.monday,
-        input.tuesday,
-        input.wednesday,
-        input.thursday,
-        input.friday,
-        input.saturday,
-        input.sunday,
-    ];
-    if minutes.iter().any(|value| !(0..=720).contains(value)) {
+    if !input.valid() {
         return Err(ValidationError("input").into());
     }
-
     profiles::with_active(
         data_dir,
         TransactionBehavior::Immediate,
         revision,
         |connection, profile_id| {
-            let changes = connection.execute(
-                "UPDATE study_preferences SET monday_minutes = ?1, tuesday_minutes = ?2,
-                    wednesday_minutes = ?3, thursday_minutes = ?4, friday_minutes = ?5,
-                    saturday_minutes = ?6, sunday_minutes = ?7 WHERE profile_id = ?8",
-                params![
-                    minutes[0], minutes[1], minutes[2], minutes[3], minutes[4], minutes[5],
-                    minutes[6], profile_id
-                ],
-            )?;
-            if changes != 1 {
-                return Err(rusqlite::Error::QueryReturnedNoRows.into());
-            }
+            input.write(connection, &profile_id)?;
             outbox::capture(
                 connection,
                 &profile_id,

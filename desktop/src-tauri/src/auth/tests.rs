@@ -113,6 +113,7 @@ fn service(path: &Path, api: &Arc<FakeApi>, vault: &Arc<FakeVault>) -> Auth {
         phase: None,
         vault: Some(Box::new(Arc::clone(vault))),
         lease: None,
+        sync_cancel: watch::channel(false).0,
         session: None,
         storage_warning: false,
         remote_revoked: None,

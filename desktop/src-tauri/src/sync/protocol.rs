@@ -94,36 +94,48 @@ pub(super) struct Operation {
 pub(super) struct Page {
     protocol: i32,
     outcome: String,
-    #[serde(default)]
+    cursor: Option<i64>,
+    highwater: Option<i64>,
+    changes: Option<Vec<Change>>,
+}
+
+pub(super) struct ValidPage {
     pub(super) cursor: i64,
-    #[serde(default)]
-    highwater: i64,
-    #[serde(default)]
+    pub(super) complete: bool,
     pub(super) changes: Vec<Change>,
 }
 
 impl Page {
-    pub(super) fn validate(&self, after: i64) -> Result<bool, SyncError> {
+    pub(super) fn validate(self, after: i64) -> Result<ValidPage, SyncError> {
         if self.protocol != VERSION
             || matches!(self.outcome.as_str(), "cursor_invalid" | "incompatible")
         {
             return Err(SyncError::Incompatible);
         }
-        if self.outcome != "ok" || self.changes.len() > PAGE_SIZE || self.highwater < self.cursor {
+        let (Some(cursor), Some(highwater), Some(changes)) =
+            (self.cursor, self.highwater, self.changes)
+        else {
+            return Err(SyncError::Protocol);
+        };
+        if self.outcome != "ok" || changes.len() > PAGE_SIZE || highwater < cursor {
             return Err(SyncError::Protocol);
         }
         let mut last = after;
-        for change in &self.changes {
+        for change in &changes {
             change.validate()?;
             if last.checked_add(1) != Some(change.version) {
                 return Err(SyncError::Protocol);
             }
             last = change.version;
         }
-        if last != self.cursor || (self.cursor < self.highwater && self.changes.is_empty()) {
+        if last != cursor || (cursor < highwater && changes.is_empty()) {
             return Err(SyncError::Protocol);
         }
-        Ok(self.cursor == self.highwater)
+        Ok(ValidPage {
+            cursor,
+            complete: cursor == highwater,
+            changes,
+        })
     }
 }
 
@@ -160,7 +172,7 @@ impl PushResult {
         }
         if self.outcome == PushOutcome::Applied
             && self.change.as_ref().map_or_else(
-                || !operation.data.is_null(),
+                || !operation.data.is_null() || operation.base_version != 0,
                 |change| change.incompatible || change.data != operation.data,
             )
         {

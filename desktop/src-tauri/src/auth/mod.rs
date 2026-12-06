@@ -139,10 +139,8 @@ pub(crate) struct Auth {
 }
 
 impl Auth {
-    pub(crate) fn new(path: PathBuf) -> Self {
-        let url = env::var("FLOWSTATE_SUPABASE_URL").ok();
-        let key = env::var("FLOWSTATE_SUPABASE_PUBLIC_KEY").ok();
-        let mut auth = Self {
+    fn local(path: PathBuf) -> Self {
+        Self {
             origin: None,
             api: None,
             configuration: Phase::ConfigurationMissing,
@@ -156,7 +154,13 @@ impl Auth {
             session: None,
             storage_warning: false,
             remote_revoked: None,
-        };
+        }
+    }
+
+    pub(crate) fn new(path: PathBuf) -> Self {
+        let url = env::var("FLOWSTATE_SUPABASE_URL").ok();
+        let key = env::var("FLOWSTATE_SUPABASE_PUBLIC_KEY").ok();
+        let mut auth = Self::local(path);
         match (url, key) {
             (None, None) => {}
             (Some(url), Some(key)) => match Supabase::configure(&url, &key) {
@@ -169,6 +173,30 @@ impl Auth {
             _ => auth.configuration = Phase::ConfigurationError,
         }
         auth
+    }
+
+    #[cfg(test)]
+    pub(crate) fn isolated_sync_test(
+        path: PathBuf,
+        origin: &str,
+        key: &str,
+        root: reqwest::Certificate,
+    ) -> Result<Self, AuthError> {
+        let api = Supabase::configure_with_root(origin, key, Some(root))?;
+        let mut auth = Self::local(path);
+        auth.origin = Some(api.origin());
+        auth.api = Some(Box::new(api));
+        Ok(auth)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn sign_in_for_sync_test(
+        &mut self,
+        email: String,
+        password: String,
+    ) -> Result<(), AuthError> {
+        self.authenticate(AuthInput { email, password }, false)
+            .map(|_| ())
     }
 
     pub(crate) fn status(&mut self) -> Result<AuthStatus, AuthError> {

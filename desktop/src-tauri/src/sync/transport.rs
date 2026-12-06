@@ -152,3 +152,26 @@ fn retry_after(headers: &header::HeaderMap) -> Option<Duration> {
     };
     Some(duration.min(Duration::from_secs(24 * 60 * 60)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retry_after_handles_delta_seconds_and_http_dates() {
+        let mut headers = header::HeaderMap::new();
+        headers.insert(header::RETRY_AFTER, header::HeaderValue::from_static("30"));
+        assert_eq!(retry_after(&headers), Some(Duration::from_secs(30)));
+        let far = httpdate::fmt_http_date(SystemTime::now() + Duration::from_secs(90_000));
+        headers.insert(
+            header::RETRY_AFTER,
+            header::HeaderValue::from_str(&far).unwrap(),
+        );
+        assert_eq!(retry_after(&headers), Some(Duration::from_secs(86_400)));
+        headers.insert(
+            header::RETRY_AFTER,
+            header::HeaderValue::from_static("invalid"),
+        );
+        assert_eq!(retry_after(&headers), None);
+    }
+}

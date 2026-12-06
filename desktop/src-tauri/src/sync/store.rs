@@ -178,8 +178,8 @@ pub(super) fn save_page(
     scope: &Scope,
     after: i64,
     page: Page,
-) -> Result<bool, SyncError> {
-    let complete = page.validate(after)?;
+) -> Result<(i64, bool), SyncError> {
+    let page = page.validate(after)?;
     scoped(path, scope, TransactionBehavior::Immediate, |db, active| {
         if active.cursor != after {
             return Err(rusqlite::Error::InvalidQuery);
@@ -192,9 +192,9 @@ pub(super) fn save_page(
             "UPDATE sync_profiles SET cursor = ?1, pull_pending = ?2,
               last_success = CASE WHEN ?2 THEN last_success ELSE CAST(unixepoch('subsec') * 1000 AS INTEGER) END
              WHERE profile_id = ?3",
-            params![page.cursor, !complete, profile],
+            params![page.cursor, !page.complete, profile],
         )?;
-        Ok(complete)
+        Ok((page.cursor, page.complete))
     })
 }
 
@@ -499,9 +499,18 @@ fn receive(db: &Connection, profile: &str, change: Change) -> rusqlite::Result<(
     }
     let record = Record { profile, kind, id };
     if db.execute(
-        "UPDATE sync_conflicts SET conflict_id = ?1
+        "UPDATE sync_conflicts SET conflict_id = ?1, kind = CASE WHEN ?5 THEN 'incompatible'
+             WHEN kind = 'rejected' THEN kind
+             WHEN ?6 AND local_snapshot <> 'null' THEN 'deleted' ELSE 'changed' END
          WHERE profile_id = ?2 AND entity_kind = ?3 AND entity_id = ?4",
-        params![Uuid::new_v4().to_string(), profile, kind.as_str(), id],
+        params![
+            Uuid::new_v4().to_string(),
+            profile,
+            kind.as_str(),
+            id,
+            change.incompatible,
+            kind == Kind::Task && change.data.is_null()
+        ],
     )? != 0
     {
         return Ok(());
@@ -545,7 +554,13 @@ pub(super) fn finish_push(
         let cloud = record.cloud(db)?;
         let local = tail.as_ref().map_or(&frozen.desired, |item| &item.desired);
         match response.outcome {
-            PushOutcome::Applied => reconcile(db, record, &op.data, local, cloud.as_ref()),
+            PushOutcome::Applied => {
+                db.execute(
+                    "UPDATE sync_profiles SET pull_pending=1 WHERE profile_id=?1",
+                    [profile],
+                )?;
+                reconcile(db, record, &op.data, local, cloud.as_ref())
+            }
             PushOutcome::Conflict => reconcile(db, record, &frozen.base, local, cloud.as_ref()),
             PushOutcome::Rejected => {
                 record.discard(db)?;

@@ -38,3 +38,6 @@ impl From<RepositoryError> for SyncError {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

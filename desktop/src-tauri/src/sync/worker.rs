@@ -144,6 +144,22 @@ impl Worker {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn exchange_once(
+        &self,
+        path: &Path,
+        scope: &Scope,
+        authorize: impl Fn(&Profile, bool) -> Result<SyncAuthorization, SyncError>,
+    ) -> Result<bool, Failure> {
+        Exchange {
+            path,
+            scope,
+            authorize: &authorize,
+            cancel: self.cancellation.subscribe(),
+        }
+        .cycle()
+    }
+
     pub(crate) fn run(
         &self,
         path: &Path,
@@ -275,8 +291,9 @@ where
                 Rpc::Pull,
                 json!({"protocol":VERSION,"cursor":cursor,"page_size":PAGE_SIZE}),
             )?;
-            let next = reply.value.cursor;
-            if reply.commit(|page| store::save_page(self.path, self.scope, cursor, page))? {
+            let (next, complete) =
+                reply.commit(|page| store::save_page(self.path, self.scope, cursor, page))?;
+            if complete {
                 return Ok(true);
             }
             cursor = next;
@@ -325,5 +342,25 @@ impl<T> Receipt<T> {
             return Err(SyncError::ProfileChanged);
         }
         save(self.value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backoff_respects_retry_after_even_for_manual_requests() {
+        let start = Instant::now();
+        let mut retry = Retry::default();
+        retry.failed(&Failure {
+            code: SyncError::RateLimited,
+            delay: Some(Duration::from_secs(90)),
+        });
+        assert!(!retry.allows(start + Duration::from_secs(89), true));
+        assert!(retry.allows(start + Duration::from_secs(91), false));
+        retry.failed(&SyncError::Incompatible.into());
+        assert!(!retry.allows(start + Duration::from_secs(900), false));
+        assert!(retry.allows(start + Duration::from_secs(900), true));
     }
 }

@@ -414,7 +414,7 @@ describe("доступность и расчёт учебного плана", (
     await user.selectOptions(screen.getByLabelText("Статус: Задачи по алгебре"), "completed");
     await user.click(screen.getByRole("button", { name: "Планировщик" }));
     await screen.findByText("План 0 из 30 мин");
-    expect(screen.queryByRole("heading", { name: "Нераспределённое время" })).toBeNull();
+    expect(screen.getByText("Нераспределённых минут нет.")).toBeTruthy();
   });
 
   it("показывает границу расчёта и остаток отдельно от нехватки времени", async () => {

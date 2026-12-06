@@ -80,3 +80,7 @@ const monthName = new Intl.DateTimeFormat("ru-RU", { month: "long", timeZone: "U
 export function formatCalendarMonth(month: CalendarMonth): string {
   return `${monthName.format(calendarTime(monthStart(month)))} ${String(month.year).padStart(4, "0")}`;
 }
+
+export function calendarDaysBetween(start: string, end: string): number {
+  return (calendarTime(end) - calendarTime(start)) / millisecondsPerDay;
+}

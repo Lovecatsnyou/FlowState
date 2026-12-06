@@ -52,19 +52,19 @@ export function PlanSessions({ items }: { items: readonly PlanItem[] }) {
   );
 }
 
-export function PlanIssues({ issues, horizonEnd, heading = "Нераспределённое время" }: {
+export function PlanIssues({ issues, horizonEnd, showHorizon = true }: {
   issues: readonly PlanIssue[];
   horizonEnd: string;
-  heading?: string;
+  showHorizon?: boolean;
 }) {
   return (
     <section className="task-panel study-panel">
-      <h2>{heading}</h2>
-      {issues.some((issue) => issue.reason === "horizon_exceeded") && (
+      <h2>Нераспределённое время</h2>
+      {showHorizon && issues.some((issue) => issue.reason === "horizon_exceeded") && (
         <p role="status">Горизонт автоматического расчёта заканчивается <time dateTime={horizonEnd}>{formatDeadline(horizonEnd)}</time>.
           {" "}Нераспределённые минуты остаются в оценке задачи.</p>
       )}
-      {issues.length === 0 ? <p>Вся работа укладывается в расчётный период.</p> : (
+      {issues.length === 0 ? <p>Нераспределённых минут нет.</p> : (
         <PagedList label="Нераспределённые задачи" items={issues} renderItem={(issue) => (
           <li key={issue.taskId}><strong>{issue.title}</strong>
             <span>{issueLabels[issue.reason]} · {issue.unallocatedMinutes} мин</span></li>

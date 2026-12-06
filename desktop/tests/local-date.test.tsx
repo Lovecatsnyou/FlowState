@@ -106,7 +106,7 @@ describe("пересчёт открытого предпросмотра", () =>
       deadline: "9999-12-31", estimatedMinutes: 70_000,
     };
     await openPlanner([dueToday, distant]);
-    const week = screen.getByRole("list", { name: "Нагрузка и план по дням" });
+    const week = screen.getByRole("list", { name: "План по дням" });
     expect(within(week).getByText("05.12.2026")).toBeTruthy();
     expect(screen.getByText("05.12.2027")).toBeTruthy();
     expect(screen.getByText(/За пределами горизонта планирования · 4150 мин/)).toBeTruthy();
@@ -128,6 +128,6 @@ describe("пересчёт открытого предпросмотра", () =>
     act(() => vi.advanceTimersByTime(1_000));
 
     expect(within(screen.getByRole("main")).getByRole("status").textContent).toBe("Текущая дата выходит за поддерживаемый календарный диапазон.");
-    expect(screen.queryByRole("list", { name: "Нагрузка и план по дням" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "План по дням" })).toBeNull();
   });
 });

@@ -9,6 +9,7 @@ use crate::{
         CreateTaskInput, Task, TaskPriority, TaskStatus, UpdateTaskInput, ValidationError,
     },
     repositories::profiles,
+    sync::outbox,
 };
 
 const COLUMNS: &str = "profile_id, id, title, subject, deadline, estimated_minutes, priority, status, created_at, updated_at";
@@ -79,6 +80,13 @@ impl TaskRepository<'_> {
             ],
             |row| self.read_task(row),
         )?;
+        outbox::capture(
+            self.connection,
+            &self.profile_id,
+            "task",
+            &task.id,
+            &outbox::task_payload(&task),
+        )?;
         Ok(task)
     }
 
@@ -110,7 +118,8 @@ impl TaskRepository<'_> {
                  updated_at = max(updated_at + 1, CAST(unixepoch('subsec') * 1000 AS INTEGER))
              WHERE profile_id = ?7 AND id = ?8 RETURNING {COLUMNS}"
         );
-        self.connection
+        let task = self
+            .connection
             .query_row(
                 &sql,
                 params![
@@ -126,7 +135,15 @@ impl TaskRepository<'_> {
                 |row| self.read_task(row),
             )
             .optional()?
-            .ok_or(RepositoryError::TaskNotFound)
+            .ok_or(RepositoryError::TaskNotFound)?;
+        outbox::capture(
+            self.connection,
+            &self.profile_id,
+            "task",
+            &task.id,
+            &outbox::task_payload(&task),
+        )?;
+        Ok(task)
     }
 
     pub(crate) fn delete(&self, id: Uuid) -> Result<String, RepositoryError> {
@@ -138,6 +155,13 @@ impl TaskRepository<'_> {
         if deleted == 0 {
             return Err(RepositoryError::TaskNotFound);
         }
+        outbox::capture(
+            self.connection,
+            &self.profile_id,
+            "task",
+            &id,
+            &serde_json::Value::Null,
+        )?;
         Ok(id)
     }
 

@@ -5,6 +5,11 @@ use tempfile::tempdir;
 
 use super::{DatabaseError, connection, initialize, migrations::apply_migrations};
 
+const FIRST_TWO: [&str; 2] = [
+    include_str!("../../migrations/0001_initial.sql"),
+    include_str!("../../migrations/0002_local_profile_state.sql"),
+];
+
 const TASK_ID: &str = "c50a16ca-5f23-4f66-9c31-e9538dd40af0";
 const SECOND_PROFILE: &str = "46b2d42c-66dc-4e4b-ac5f-743481333732";
 const ACCOUNT_ID: &str = "9ba1c4ef-b85d-4c75-85c1-a146712ed5eb";
@@ -42,14 +47,14 @@ fn creates_a_file_and_applies_the_initial_schema() {
     let data_dir = directory.path().join("app-data");
     assert!(!data_dir.exists());
 
-    assert_eq!(initialize(&data_dir).unwrap(), 2);
+    assert_eq!(initialize(&data_dir).unwrap(), 3);
     assert!(database_file(&data_dir).is_file());
 
     let database = connection::open(&data_dir).unwrap();
     let version: u32 = database
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 2);
+    assert_eq!(version, 3);
 
     let mode: String = database
         .pragma_query_value(None, "journal_mode", |row| row.get(0))
@@ -89,7 +94,7 @@ fn repeated_initialization_does_not_create_another_guest() {
     initialize(path).unwrap();
     let original_guest = guest_id(&connection::open(path).unwrap());
 
-    assert_eq!(initialize(path).unwrap(), 2);
+    assert_eq!(initialize(path).unwrap(), 3);
     let database = connection::open(path).unwrap();
     let profile_count: u32 = database
         .query_row("SELECT count(*) FROM profiles", [], |row| row.get(0))
@@ -122,7 +127,7 @@ fn reopens_tasks_and_preferences_after_linking_the_guest_account() {
         profile
     };
 
-    assert_eq!(initialize(path).unwrap(), 2);
+    assert_eq!(initialize(path).unwrap(), 3);
     let database = connection::open(path).unwrap();
     let saved: (String, String, String, u32) = database
         .query_row(
@@ -259,8 +264,8 @@ fn a_failed_write_transaction_can_be_rolled_back() {
 #[test]
 fn a_failed_migration_rolls_back_all_pending_steps() {
     let directory = tempdir().unwrap();
-    initialize(directory.path()).unwrap();
     let mut database = connection::open(directory.path()).unwrap();
+    apply_migrations(&mut database, &FIRST_TWO).unwrap();
     let profile = guest_id(&database);
     add_task(&database, &profile, "Исходная задача");
 
@@ -295,8 +300,8 @@ fn a_failed_migration_rolls_back_all_pending_steps() {
 #[test]
 fn successful_forward_migrations_keep_existing_rows() {
     let directory = tempdir().unwrap();
-    initialize(directory.path()).unwrap();
     let mut database = connection::open(directory.path()).unwrap();
+    apply_migrations(&mut database, &FIRST_TWO).unwrap();
     let profile = guest_id(&database);
     add_task(&database, &profile, "Исходная задача");
 
@@ -323,7 +328,7 @@ fn refuses_a_newer_schema_without_modifying_the_file() {
     {
         let database = connection::open(path).unwrap();
         add_task(&database, &guest_id(&database), "Существующая задача");
-        database.pragma_update(None, "user_version", 3).unwrap();
+        database.pragma_update(None, "user_version", 4).unwrap();
     }
     let file = database_file(path);
     let original = fs::read(&file).unwrap();
@@ -331,8 +336,8 @@ fn refuses_a_newer_schema_without_modifying_the_file() {
     assert!(matches!(
         initialize(path),
         Err(DatabaseError::UnsupportedVersion {
-            found: 3,
-            supported: 2,
+            found: 4,
+            supported: 3,
         })
     ));
     assert_eq!(fs::read(file).unwrap(), original);
@@ -388,8 +393,8 @@ fn concurrent_initialization_creates_only_one_guest() {
             initialize(path).unwrap()
         });
         barrier.wait();
-        assert_eq!(initialize(path).unwrap(), 2);
-        assert_eq!(other.join().unwrap(), 2);
+        assert_eq!(initialize(path).unwrap(), 3);
+        assert_eq!(other.join().unwrap(), 3);
     });
     let count: u32 = connection::open(path)
         .unwrap()
@@ -424,11 +429,85 @@ fn migrates_version_one_without_changing_guest_task_or_preferences() {
         };
     let before = snapshot(&connection);
     drop(connection);
-    assert_eq!(initialize(dir.path()).unwrap(), 2);
+    assert_eq!(initialize(dir.path()).unwrap(), 3);
     let connection = connection::open(dir.path()).unwrap();
     assert_eq!(snapshot(&connection), before);
     let state = crate::repositories::profiles::read(&connection).unwrap();
     assert_eq!(state.guest_id, guest);
     assert_eq!(state.active_id, state.guest_id);
     assert_eq!(state.revision, 0);
+}
+
+#[test]
+fn migrates_version_two_with_profile_markers_and_outbox_seed() {
+    let dir = tempdir().unwrap();
+    let mut database = connection::open(dir.path()).unwrap();
+    assert_eq!(apply_migrations(&mut database, &FIRST_TWO).unwrap(), 2);
+    let guest = guest_id(&database);
+    add_task(&database, &guest, "Existing guest task");
+    database
+        .execute("UPDATE study_preferences SET monday_minutes = 75", [])
+        .unwrap();
+    database
+        .execute(
+            "INSERT INTO profiles(id, supabase_user_id) VALUES (?1, ?2)",
+            [SECOND_PROFILE, ACCOUNT_ID],
+        )
+        .unwrap();
+    database
+        .execute(
+            "INSERT INTO study_preferences (profile_id) VALUES (?1)",
+            [SECOND_PROFILE],
+        )
+        .unwrap();
+    add_task(&database, SECOND_PROFILE, "Existing account task");
+    database
+        .execute(
+            "UPDATE local_profile_state SET active_profile_id = ?1, revision = 8,
+          auth_origin = 'https://test.example', restoration_user = ?2, restoration_ticket = ?3",
+            [SECOND_PROFILE, ACCOUNT_ID, TASK_ID],
+        )
+        .unwrap();
+    drop(database);
+
+    assert_eq!(initialize(dir.path()).unwrap(), 3);
+    let context = crate::repositories::profiles::context(dir.path()).unwrap();
+    assert_eq!(context.profile.guest_id, guest);
+    assert_eq!(context.profile.active_id, SECOND_PROFILE);
+    assert_eq!(context.profile.revision, 8);
+    assert_eq!(context.saved, Some((TASK_ID.into(), ACCOUNT_ID.into())));
+    let database = connection::open(dir.path()).unwrap();
+    let queued: (i64, i64, i64) = database
+        .query_row(
+            "SELECT count(*), count(DISTINCT operation_id),
+         sum(entity_kind = 'preferences' AND json_extract(desired, '$.monday') = 75)
+         FROM sync_outbox",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(queued, (3, 3, 1));
+    let device: String = database
+        .query_row("SELECT id FROM sync_device", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(uuid::Uuid::parse_str(&device).unwrap().get_version_num(), 4);
+    assert_eq!(initialize(dir.path()).unwrap(), 3);
+    let reopened: String = database
+        .query_row("SELECT id FROM sync_device", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(device, reopened);
+    assert_eq!(
+        database
+            .query_row("PRAGMA integrity_check", [], |row| row.get::<_, String>(0))
+            .unwrap(),
+        "ok"
+    );
+    assert_eq!(
+        database
+            .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .unwrap(),
+        0
+    );
 }

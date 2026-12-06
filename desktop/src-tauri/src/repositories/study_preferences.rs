@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     domain::task::ValidationError,
     repositories::{profiles, tasks::RepositoryError},
+    sync::outbox,
 };
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -82,6 +83,13 @@ pub(crate) fn save(
             if changes != 1 {
                 return Err(rusqlite::Error::QueryReturnedNoRows.into());
             }
+            outbox::capture(
+                connection,
+                &profile_id,
+                "preferences",
+                "weekly",
+                &serde_json::json!(&input),
+            )?;
             Ok(input)
         },
     )

@@ -1,0 +1,120 @@
+name: Desktop Build
+
+on:
+  pull_request:
+    branches:
+      - develop/desktop
+      - feature/FLOW-32-dashboard-calendar-planner
+    paths:
+      - 'desktop/**'
+      - 'lib/**'
+      - '.github/actions/desktop-setup/**'
+      - '.github/workflows/desktop-build.yml'
+  push:
+    branches:
+      - develop/desktop
+    paths:
+      - 'desktop/**'
+      - 'lib/**'
+      - '.github/actions/desktop-setup/**'
+      - '.github/workflows/desktop-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Packages / ${{ matrix.os }} ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            os: linux
+            arch: x86_64
+            node-arch: x64
+            target: x86_64-unknown-linux-gnu
+            bundles: deb,appimage,rpm
+          - runner: windows-2022
+            os: windows
+            arch: x86_64
+            node-arch: x64
+            target: x86_64-pc-windows-msvc
+            bundles: msi,nsis
+          - runner: macos-15-intel
+            os: macos
+            arch: x86_64
+            node-arch: x64
+            target: x86_64-apple-darwin
+            bundles: app,dmg
+          - runner: macos-15
+            os: macos
+            arch: aarch64
+            node-arch: arm64
+            target: aarch64-apple-darwin
+            bundles: app,dmg
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/desktop-setup
+        with:
+          target: ${{ matrix.target }}
+          node-arch: ${{ matrix.node-arch }}
+
+      - name: Check VBScript for the WiX MSI build
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $probe = Join-Path $env:RUNNER_TEMP 'flowstate-wix-probe.vbs'
+          Set-Content -Path $probe -Value 'WScript.Echo "VBScript available"' -Encoding Ascii
+          & cscript.exe //nologo $probe
+          if ($LASTEXITCODE -ne 0) { throw 'WiX requires the Windows VBScript optional component' }
+
+      - name: Install frontend dependencies
+        working-directory: desktop
+        run: npm ci
+
+      - name: Build the release executable
+        working-directory: desktop
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: npm run tauri build -- --ci --no-bundle --target "$TARGET" -- --locked
+
+      - name: Package Linux installers
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          BUNDLES: ${{ matrix.bundles }}
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: npm run tauri bundle -- --ci --target "$TARGET" --bundles "$BUNDLES"
+
+      - name: Package Windows installers
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          BUNDLES: ${{ matrix.bundles }}
+        run: npm run tauri bundle -- --ci --no-sign --target "$TARGET" --bundles "$BUNDLES"
+
+      - name: Package macOS app and disk image
+        if: runner.os == 'macOS'
+        working-directory: desktop
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          BUNDLES: ${{ matrix.bundles }}
+          APPLE_SIGNING_IDENTITY: '-'
+        run: npm run tauri bundle -- --ci --target "$TARGET" --bundles "$BUNDLES"

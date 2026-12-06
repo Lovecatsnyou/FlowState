@@ -4,9 +4,10 @@ import { isTaskError } from "../domain/task";
 import { describeTaskError } from "../domain/task-display";
 import { getStudyPreferences, saveStudyPreferences } from "../services/study-preferences";
 
-export function useStudyPreferences(enabled: boolean) {
+export function useStudyPreferences() {
   const [preferences, setPreferences] = useState<StudyPreferences | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const inFlight = useRef(false);
 
@@ -14,18 +15,20 @@ export function useStudyPreferences(enabled: boolean) {
     if (inFlight.current) return;
     inFlight.current = true;
     setReadError(null);
+    setLoading(true);
     try {
       setPreferences(await getStudyPreferences());
     } catch (error) {
       setReadError(describeTaskError(error));
     } finally {
       inFlight.current = false;
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (enabled && !preferences && !readError) void reload();
-  }, [enabled, preferences, readError, reload]);
+    void reload();
+  }, [reload]);
 
   async function save(input: StudyPreferences): Promise<string | null> {
     if (inFlight.current) return "Подождите завершения текущей операции.";
@@ -44,7 +47,7 @@ export function useStudyPreferences(enabled: boolean) {
     }
   }
 
-  return { preferences, readError, reload, save, saving };
+  return { preferences, readError, reload, save, saving, loading };
 }
 
 export type StudyPreferencesController = ReturnType<typeof useStudyPreferences>;

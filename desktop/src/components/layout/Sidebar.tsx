@@ -2,7 +2,7 @@ import { Fragment } from "react";
 import { DatabaseIndicator, type DatabaseConnection } from "../DatabaseIndicator";
 import { Icon, type IconName } from "../Icon";
 
-export type Section = "home" | "tasks" | "calendar" | "planner" | "settings";
+export type Section = "home" | "tasks" | "calendar" | "planner" | "settings" | "about";
 
 export const sectionLabels: Record<Section, string> = {
   home: "Главная",
@@ -10,6 +10,7 @@ export const sectionLabels: Record<Section, string> = {
   calendar: "Календарь",
   planner: "Планировщик",
   settings: "Настройки",
+  about: "О приложении",
 };
 
 const navigation: readonly { section: Section; icon: IconName }[] = [
@@ -18,6 +19,7 @@ const navigation: readonly { section: Section; icon: IconName }[] = [
   { section: "planner", icon: "planner" },
   { section: "settings", icon: "settings" },
   { section: "calendar", icon: "calendar" },
+  { section: "about", icon: "info" },
 ];
 
 export function Sidebar({ section, database, onNavigate }: {

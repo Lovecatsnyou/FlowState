@@ -339,3 +339,53 @@ h2 { line-height: 1.24; }
 @media (max-width: 740px) {
   .study-day { grid-template-columns: 1fr; }
 }
+
+.study-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.study-muted { color: var(--muted); }
+.study-items, .workload-days { list-style: none; display: grid; gap: 0; padding: 0; margin: 0; }
+.study-items > li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding-block: 9px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.study-items > li:last-child { border-bottom: 0; }
+.study-items > li > * { min-width: 0; }
+.study-panel h2 { font-size: 20px; overflow-wrap: anywhere; }
+.plan-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(88px, 100%), 1fr)); gap: 8px; margin: 0; }
+.plan-totals div { padding: 8px; background: var(--canvas); border-radius: 8px; }
+.plan-totals dt, .dashboard-metric dt { color: var(--muted); font-size: 12px; }
+.plan-totals dd, .dashboard-metric dd { margin: 1px 0 0; font-weight: 720; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.dashboard-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(118px, 100%), 1fr)); gap: 10px; margin: 0; }
+.dashboard-metric { padding: 12px 14px; }
+.dashboard-metric dd { font-size: clamp(24px, 3vw, 32px); line-height: 1.18; }
+.dashboard-metric[data-metric="overdue"] dd { color: var(--danger); }
+.dashboard-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
+.workload-day {
+  display: grid;
+  grid-template-columns: minmax(78px, .8fr) minmax(58px, .65fr) minmax(0, 1.1fr) minmax(62px, .7fr);
+  gap: 4px 10px;
+  align-items: baseline;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.workload-day:last-child { border-bottom: 0; }
+.workload-day meter { grid-column: 1 / -1; width: 100%; height: 7px; }
+.workload-day meter::-webkit-meter-bar { background: var(--canvas); border: 0; }
+.workload-day meter::-webkit-meter-optimum-value { background: var(--primary); }
+.workload-day[data-level="high"] strong { color: var(--danger); }
+.workload-day[data-level="high"] meter::-webkit-meter-optimum-value { background: var(--danger); }
+.workload-day[data-level="medium"] strong { color: #825416; }
+
+@media (max-width: 1040px) {
+  .dashboard-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 490px) {
+  .workload-day { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -107,6 +107,7 @@ async function start(tasks: Task[] = []) {
   list.mockResolvedValue(tasks);
   const user = userEvent.setup();
   render(<AppShell />);
+  await user.click(screen.getByRole("button", { name: "Задачи" }));
   if (tasks.length) await screen.findByRole("list", { name: "Список задач" });
   else await screen.findByRole("heading", { name: "Пока нет задач" });
   return user;
@@ -279,6 +280,7 @@ describe("Экран задач", () => {
     const user = userEvent.setup();
     list.mockRejectedValueOnce(failure);
     render(<AppShell />);
+    await user.click(screen.getByRole("button", { name: "Задачи" }));
     expect((await screen.findByRole("alert")).textContent).toContain(message);
     expect(screen.queryByText("Пока нет задач")).toBeNull();
     expect(screen.queryByText("/private/path")).toBeNull();
@@ -346,7 +348,7 @@ describe("Экран задач", () => {
     await user.click(screen.getByRole("button", { name: "Календарь — в разработке" }));
     expect(screen.getByRole("heading", { name: "Календарь" })).toBeTruthy();
     expect(screen.getByText("Раздел в разработке")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Главная" }));
+    await user.click(screen.getByRole("button", { name: "О приложении" }));
     await screen.findByText("Rust подключён");
     expect(screen.getByText("Версия схемы SQLite")).toBeTruthy();
   });

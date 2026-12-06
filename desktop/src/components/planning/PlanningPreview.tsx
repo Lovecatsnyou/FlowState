@@ -1,36 +1,12 @@
-import { useMemo } from "react";
-import { createCalendarPlan } from "../../domain/planning/calendar-plan";
-import type { PlanIssue } from "../../domain/planning/planner";
-import { availableMinutes, type StudyPreferences } from "../../domain/planning/study-preferences";
-import { parseDeadline } from "../../domain/planning/task-calendar";
-import { analyzeWorkload, type WorkloadLevel } from "../../domain/planning/workload";
-import type { Task } from "../../domain/task";
+import type { PlanningView } from "../../domain/planning/view";
 import { formatDeadline } from "../../domain/task-display";
-import { useLocalDate } from "../../hooks/useLocalDate";
+import { availableMinutes } from "../../domain/planning/study-preferences";
+import type { WorkloadLevel } from "../../domain/planning/workload";
+import { PlanIssues } from "./PlanDetails";
 
 const levelLabels: Record<WorkloadLevel, string> = { low: "Низкая", medium: "Средняя", high: "Высокая" };
-const issueLabels: Record<PlanIssue["reason"], string> = {
-  invalid_deadline: "Некорректный дедлайн",
-  overdue: "Дедлайн прошёл",
-  insufficient_time: "Не хватает доступного времени",
-  horizon_exceeded: "За пределами горизонта планирования",
-};
-
-export function PlanningPreview({ tasks, preferences }: { tasks: readonly Task[]; preferences: StudyPreferences }) {
-  const today = useLocalDate();
-  const calculation = useMemo(() => (
-    parseDeadline(today) ? {
-      workload: analyzeWorkload(tasks, today, preferences),
-      plan: createCalendarPlan(tasks, today, preferences),
-    } : null
-  ), [tasks, today, preferences]);
-
-  if (!calculation) {
-    return <p role="status">Текущая дата выходит за поддерживаемый календарный диапазон.</p>;
-  }
-
-  const { workload, plan } = calculation;
-  const limited = plan.issues.some((issue) => issue.reason === "horizon_exceeded");
+export function PlanningPreview({ view }: { view: PlanningView }) {
+  const { workload, plan, preferences } = view;
 
   return (
     <>
@@ -55,22 +31,7 @@ export function PlanningPreview({ tasks, preferences }: { tasks: readonly Task[]
           })}
         </ul>
       </section>
-      {plan.issues.length > 0 && (
-        <section className="task-panel study-panel" aria-labelledby="study-issues">
-          <h2 id="study-issues">Нераспределённое время</h2>
-          {limited && (
-            <p role="status">
-              Горизонт автоматического расчёта заканчивается <time dateTime={plan.horizonEnd}>{formatDeadline(plan.horizonEnd)}</time>.
-              {" "}Нераспределённые минуты остаются в оценке задачи.
-            </p>
-          )}
-          <ul className="study-issues">
-            {plan.issues.map((issue) => (
-              <li key={issue.taskId}><strong>{issue.title}</strong> · {issueLabels[issue.reason]} · {issue.unallocatedMinutes} мин</li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {plan.issues.length > 0 && <PlanIssues issues={plan.issues} horizonEnd={plan.horizonEnd} />}
     </>
   );
 }

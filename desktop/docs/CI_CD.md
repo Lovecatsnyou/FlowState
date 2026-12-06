@@ -6,7 +6,7 @@
 
 ## Запуск
 
-Оба workflow запускаются при PR в `develop/desktop` и при push в эту ветку. Пока FLOW-32 проходит ревью, PR в `feature/FLOW-32-dashboard-calendar-planner` также запускает матрицу. Фильтры отслеживают изменения в `desktop/`, `lib/` (включая веб-модули, которые импортируют тесты расчётного ядра), общей настройке runner и соответствующем workflow. Более новый запуск на том же ref отменяет предыдущий.
+Оба workflow запускаются при PR в `develop/desktop` и при push в эту ветку. Пока цепочка проходит ревью, матрицу также запускают PR в `feature/FLOW-32-dashboard-calendar-planner` и `feature/FLOW-33-desktop-ci`. Фильтры отслеживают изменения в `desktop/`, `lib/` (включая веб-модули, которые импортируют тесты расчётного ядра), общей настройке runner и соответствующем workflow. Более новый запуск на том же ref отменяет предыдущий.
 
 `workflow_dispatch` позволяет выбрать ветку и выключить кэш через `use_cache = false`. GitHub принимает такой запуск после появления файла workflow на ветке по умолчанию. До этого для проверки используйте событие PR. [Синтаксис GitHub Actions](https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions#onworkflow_dispatch).
 

@@ -4,10 +4,11 @@ use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params, 
 use uuid::Uuid;
 
 use crate::{
-    database::{self, DatabaseError},
+    database::DatabaseError,
     domain::task::{
         CreateTaskInput, Task, TaskPriority, TaskStatus, UpdateTaskInput, ValidationError,
     },
+    repositories::profiles,
 };
 
 const COLUMNS: &str = "profile_id, id, title, subject, deadline, estimated_minutes, priority, status, created_at, updated_at";
@@ -17,6 +18,9 @@ pub(crate) enum RepositoryError {
     Validation(ValidationError),
     TaskNotFound,
     ProfileUnavailable,
+    ProfileChanged,
+    ProfileConflict,
+    AuthOriginMismatch,
     DatabaseUnavailable(DatabaseError),
     Storage(rusqlite::Error),
 }
@@ -41,42 +45,15 @@ pub(crate) struct TaskRepository<'connection> {
 pub(crate) fn with_active_repository<T>(
     data_dir: &Path,
     behavior: TransactionBehavior,
+    revision: i64,
     operation: impl FnOnce(&TaskRepository<'_>) -> Result<T, RepositoryError>,
 ) -> Result<T, RepositoryError> {
-    with_active_profile(data_dir, behavior, |connection, profile_id| {
+    profiles::with_active(data_dir, behavior, revision, |connection, profile_id| {
         operation(&TaskRepository {
             connection,
             profile_id,
         })
     })
-}
-
-pub(crate) fn with_active_profile<T>(
-    data_dir: &Path,
-    behavior: TransactionBehavior,
-    operation: impl FnOnce(&Connection, String) -> Result<T, RepositoryError>,
-) -> Result<T, RepositoryError> {
-    let mut connection =
-        database::open_existing(data_dir).map_err(RepositoryError::DatabaseUnavailable)?;
-    let transaction = connection.transaction_with_behavior(behavior)?;
-    database::require_current_schema(&transaction).map_err(RepositoryError::DatabaseUnavailable)?;
-    let profile_id = active_profile(&transaction)?;
-    let result = operation(&transaction, profile_id)?;
-    transaction.commit()?;
-    Ok(result)
-}
-
-fn active_profile(connection: &Connection) -> Result<String, RepositoryError> {
-    let mut statement = connection.prepare("SELECT id FROM profiles LIMIT 2")?;
-    let mut rows = statement.query([])?;
-    let candidate = rows
-        .next()?
-        .ok_or(RepositoryError::ProfileUnavailable)?
-        .get(0)?;
-    if rows.next()?.is_some() {
-        return Err(RepositoryError::ProfileUnavailable);
-    }
-    Ok(candidate)
 }
 
 impl TaskRepository<'_> {

@@ -17,7 +17,7 @@ function mergeSavedTask(tasks: Task[], task: Task): Task[] {
     : [...tasks, task];
 }
 
-export function useTasks() {
+export function useTasks(profileRevision = 0) {
   const [snapshot, setSnapshot] = useState<TaskSnapshot>({
     tasks: null, loading: true, error: null,
   });
@@ -31,14 +31,14 @@ export function useTasks() {
     setSnapshot((previous) => ({ ...previous, loading: true, error: null }));
 
     try {
-      const tasks = await listTasks();
+      const tasks = await listTasks(profileRevision);
       if (request === generation.current) setSnapshot({ tasks, loading: false, error: null });
     } catch (error) {
       if (request === generation.current) {
         setSnapshot((previous) => ({ ...previous, loading: false, error: describeTaskError(error) }));
       }
     }
-  }, []);
+  }, [profileRevision]);
 
   useEffect(() => {
     void reload();
@@ -75,9 +75,9 @@ export function useTasks() {
     ...snapshot,
     saving,
     reload,
-    add: (input: CreateTaskInput) => write(() => createTask(input), mergeSavedTask),
-    change: (id: TaskId, input: UpdateTaskInput) => write(() => updateTask(id, input), mergeSavedTask),
-    remove: (id: TaskId) => write(() => deleteTask(id), (tasks, deletedId) => tasks.filter((task) => task.id !== deletedId)),
+    add: (input: CreateTaskInput) => write(() => createTask(input, profileRevision), mergeSavedTask),
+    change: (id: TaskId, input: UpdateTaskInput) => write(() => updateTask(id, input, profileRevision), mergeSavedTask),
+    remove: (id: TaskId) => write(() => deleteTask(id, profileRevision), (tasks, deletedId) => tasks.filter((task) => task.id !== deletedId)),
   };
 }
 

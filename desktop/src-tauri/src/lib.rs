@@ -1,5 +1,6 @@
 use tauri::Manager;
 
+mod auth;
 mod commands;
 mod database;
 mod domain;
@@ -8,6 +9,13 @@ mod repositories;
 fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
         commands::app_info::get_app_info,
+        commands::auth::get_auth_status,
+        commands::auth::sign_in,
+        commands::auth::sign_up,
+        commands::auth::refresh_auth_session,
+        commands::auth::link_guest_profile,
+        commands::auth::use_account_profile,
+        commands::auth::sign_out,
         commands::database_status::get_database_status,
         commands::tasks::create_task,
         commands::tasks::list_tasks,
@@ -21,6 +29,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
 
 pub fn run() {
     with_commands(tauri::Builder::default())
+        .manage(commands::auth::AuthState::default())
         .setup(|app| {
             app.manage(commands::database_status::DatabaseState::start(
                 app.path().app_local_data_dir(),

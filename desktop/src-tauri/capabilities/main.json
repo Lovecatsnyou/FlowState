@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "Grants application information, database status, task operations, and study preferences to the local FlowState window.",
+  "description": "Allows typed local FlowState IPC for storage, planning preferences and authentication.",
   "windows": [
     "main"
   ],
@@ -14,6 +14,13 @@
     "allow-update-task",
     "allow-delete-task",
     "allow-get-study-preferences",
-    "allow-save-study-preferences"
+    "allow-save-study-preferences",
+    "allow-get-auth-status",
+    "allow-sign-in",
+    "allow-sign-up",
+    "allow-refresh-auth-session",
+    "allow-link-guest-profile",
+    "allow-use-account-profile",
+    "allow-sign-out"
   ]
 }

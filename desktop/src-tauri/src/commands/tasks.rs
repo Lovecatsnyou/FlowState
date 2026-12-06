@@ -19,6 +19,7 @@ pub(crate) enum TaskError {
     TaskNotFound,
     DatabaseUnavailable,
     ProfileUnavailable,
+    ProfileChanged,
     StorageError,
 }
 
@@ -33,7 +34,10 @@ impl From<RepositoryError> for TaskError {
         match error {
             RepositoryError::Validation(error) => error.into(),
             RepositoryError::TaskNotFound => Self::TaskNotFound,
-            RepositoryError::ProfileUnavailable => Self::ProfileUnavailable,
+            RepositoryError::ProfileUnavailable
+            | RepositoryError::ProfileConflict
+            | RepositoryError::AuthOriginMismatch => Self::ProfileUnavailable,
+            RepositoryError::ProfileChanged => Self::ProfileChanged,
             RepositoryError::DatabaseUnavailable(error) => {
                 eprintln!("Local database unavailable: {error}");
                 Self::DatabaseUnavailable
@@ -66,6 +70,7 @@ fn decode_id(id: Option<Value>) -> Result<Uuid, TaskError> {
 async fn run_task_operation<R, T>(
     app: AppHandle<R>,
     behavior: TransactionBehavior,
+    profile_revision: Option<i64>,
     operation: impl FnOnce(&TaskRepository<'_>) -> Result<T, RepositoryError> + Send + 'static,
 ) -> Result<T, TaskError>
 where
@@ -73,7 +78,12 @@ where
     T: Send + 'static,
 {
     run_storage_operation(app, move |data_dir| {
-        with_active_repository(data_dir, behavior, operation)
+        with_active_repository(
+            data_dir,
+            behavior,
+            profile_revision.unwrap_or_default(),
+            operation,
+        )
     })
     .await
 }
@@ -106,19 +116,29 @@ where
 pub(crate) async fn create_task<R: Runtime>(
     app: AppHandle<R>,
     input: Option<Value>,
+    profile_revision: Option<i64>,
 ) -> Result<Task, TaskError> {
     let input: CreateTaskInput = decode_input(input)?;
-    run_task_operation(app, TransactionBehavior::Immediate, |repository| {
-        repository.create(input)
-    })
+    run_task_operation(
+        app,
+        TransactionBehavior::Immediate,
+        profile_revision,
+        |repository| repository.create(input),
+    )
     .await
 }
 
 #[tauri::command]
-pub(crate) async fn list_tasks<R: Runtime>(app: AppHandle<R>) -> Result<Vec<Task>, TaskError> {
-    run_task_operation(app, TransactionBehavior::Deferred, |repository| {
-        repository.list()
-    })
+pub(crate) async fn list_tasks<R: Runtime>(
+    app: AppHandle<R>,
+    profile_revision: Option<i64>,
+) -> Result<Vec<Task>, TaskError> {
+    run_task_operation(
+        app,
+        TransactionBehavior::Deferred,
+        profile_revision,
+        |repository| repository.list(),
+    )
     .await
 }
 
@@ -126,11 +146,15 @@ pub(crate) async fn list_tasks<R: Runtime>(app: AppHandle<R>) -> Result<Vec<Task
 pub(crate) async fn get_task<R: Runtime>(
     app: AppHandle<R>,
     id: Option<Value>,
+    profile_revision: Option<i64>,
 ) -> Result<Task, TaskError> {
     let id = decode_id(id)?;
-    run_task_operation(app, TransactionBehavior::Deferred, move |repository| {
-        repository.get(id)
-    })
+    run_task_operation(
+        app,
+        TransactionBehavior::Deferred,
+        profile_revision,
+        move |repository| repository.get(id),
+    )
     .await
 }
 
@@ -139,12 +163,16 @@ pub(crate) async fn update_task<R: Runtime>(
     app: AppHandle<R>,
     id: Option<Value>,
     input: Option<Value>,
+    profile_revision: Option<i64>,
 ) -> Result<Task, TaskError> {
     let id = decode_id(id)?;
     let input: UpdateTaskInput = decode_input(input)?;
-    run_task_operation(app, TransactionBehavior::Immediate, move |repository| {
-        repository.update(id, input)
-    })
+    run_task_operation(
+        app,
+        TransactionBehavior::Immediate,
+        profile_revision,
+        move |repository| repository.update(id, input),
+    )
     .await
 }
 
@@ -152,10 +180,14 @@ pub(crate) async fn update_task<R: Runtime>(
 pub(crate) async fn delete_task<R: Runtime>(
     app: AppHandle<R>,
     id: Option<Value>,
+    profile_revision: Option<i64>,
 ) -> Result<String, TaskError> {
     let id = decode_id(id)?;
-    run_task_operation(app, TransactionBehavior::Immediate, move |repository| {
-        repository.delete(id)
-    })
+    run_task_operation(
+        app,
+        TransactionBehavior::Immediate,
+        profile_revision,
+        move |repository| repository.delete(id),
+    )
     .await
 }

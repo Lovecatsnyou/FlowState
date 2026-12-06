@@ -1,7 +1,7 @@
 import { DatabaseIndicator, type DatabaseConnection } from "../DatabaseIndicator";
 import { Icon, type IconName } from "../Icon";
 
-export type Section = "home" | "tasks" | "calendar" | "planner" | "settings" | "about";
+export type Section = "home" | "tasks" | "calendar" | "planner" | "settings" | "account" | "about";
 
 export const sectionLabels: Record<Section, string> = {
   home: "Главная",
@@ -9,6 +9,7 @@ export const sectionLabels: Record<Section, string> = {
   calendar: "Календарь",
   planner: "Планировщик",
   settings: "Настройки",
+  account: "Аккаунт",
   about: "О приложении",
 };
 
@@ -18,6 +19,7 @@ const navigation: readonly { section: Section; icon: IconName }[] = [
   { section: "calendar", icon: "calendar" },
   { section: "planner", icon: "planner" },
   { section: "settings", icon: "settings" },
+  { section: "account", icon: "account" },
   { section: "about", icon: "info" },
 ];
 

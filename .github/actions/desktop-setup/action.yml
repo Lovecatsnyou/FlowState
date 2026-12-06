@@ -1,0 +1,70 @@
+name: Set up FlowState Desktop
+description: Install the pinned tools and system dependencies for a native desktop runner
+inputs:
+  target:
+    description: Native Rust target triple
+    required: true
+  node-arch:
+    description: Expected Node.js process.arch
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+      with:
+        node-version: '24.22.3'
+        package-manager-cache: false
+
+    - name: Install Linux libraries and toolchain
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev \
+          libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev \
+          curl wget file patchelf rpm
+        pkg-config --modversion webkit2gtk-4.1 gtk+-3.0
+        cc --version
+
+    - name: Check Windows MSVC and WebView2
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+        $msvc = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        if (!$msvc) { throw 'MSVC C++ x64 build tools are required' }
+        Write-Output "MSVC: $msvc"
+        $webview = @("${env:ProgramFiles(x86)}", $env:ProgramFiles, $env:LocalAppData) |
+          ForEach-Object {
+            Get-ChildItem "$_\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue
+          }
+        if ($webview) {
+          $webview | ForEach-Object { Write-Output "WebView2: $($_.VersionInfo.ProductVersion)" }
+        } else {
+          Write-Output '::warning::WebView2 Runtime is absent on this runner. The GUI is not exercised by these jobs.'
+        }
+
+    - name: Check Xcode command line tools
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        xcode-select -p
+        xcodebuild -version
+        xcrun --find clang
+
+    - name: Install Rust and verify native architecture
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        NODE_ARCH: ${{ inputs.node-arch }}
+        RUST_VERSION: '1.100.1'
+      run: |
+        rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt --component clippy
+        rustup target add "$TARGET" --toolchain "$RUST_VERSION"
+        echo "RUSTUP_TOOLCHAIN=$RUST_VERSION" >> "$GITHUB_ENV"
+        rustc +"$RUST_VERSION" --version --verbose
+        rustc +"$RUST_VERSION" --version --verbose | tr -d '\r' | grep -Fx "host: $TARGET"
+        node --version
+        npm --version
+        node -e 'if (process.arch !== process.env.NODE_ARCH) throw Error("Unexpected Node.js architecture: " + process.arch)'

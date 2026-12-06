@@ -46,7 +46,10 @@ beforeEach(() => {
     }
   });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 async function emailForm(user: ReturnType<typeof userEvent.setup>) {
   await user.type(await screen.findByLabelText("Email"), "student@example.test");
@@ -131,5 +134,80 @@ describe("FLOW-34 account", () => {
     fireEvent(window, new Event("online"));
     expect(await screen.findByText("Облачная сессия подтверждена.")).toBeTruthy();
     expect(ipc).toHaveBeenCalledWith("refresh_auth_session");
+  });
+
+  it("retries a busy lease and restores a saved session without user interaction", async () => {
+    vi.useFakeTimers();
+    status = { ...linked, phase: "busy", email: null };
+    handlers.refresh_auth_session = () => status = linked;
+    render(<AppShell />);
+    fireEvent.click(screen.getByRole("button", { name: "Аккаунт" }));
+    await act(async () => {});
+    expect(screen.getByText("Облачная сессия используется другим экземпляром FlowState.")).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    expect(ipc).not.toHaveBeenCalledWith("refresh_auth_session");
+
+    status = { ...linked, phase: "checking", email: null };
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    expect(ipc.mock.calls.filter(([command]) => command === "refresh_auth_session")).toEqual([["refresh_auth_session"]]);
+    expect(screen.getByText("Облачная сессия подтверждена.")).toBeTruthy();
+    expect(screen.getByText("student@example.test")).toBeTruthy();
+  });
+
+  it("replaces account data when a busy instance detects sign-out elsewhere", async () => {
+    vi.useFakeTimers();
+    status = { ...linked, phase: "busy", email: null };
+    let finishGuest!: (tasks: Task[]) => void;
+    handlers.list_tasks = (args) => args?.profileRevision === 2
+      ? new Promise<Task[]>((resolve) => { finishGuest = resolve; })
+      : [task("Локальная задача аккаунта")];
+
+    render(<AppShell />);
+    fireEvent.click(screen.getByRole("button", { name: "Задачи" }));
+    await act(async () => {});
+    expect(screen.getByText("Локальная задача аккаунта")).toBeTruthy();
+
+    status = { ...guest, phase: "busy", profileRevision: 2 };
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    expect(screen.queryByText("Локальная задача аккаунта")).toBeNull();
+    expect(ipc).toHaveBeenCalledWith("get_study_preferences", { profileRevision: 2 });
+    await act(async () => finishGuest([task("Гостевая задача после выхода")]));
+    expect(screen.getByText("Гостевая задача после выхода")).toBeTruthy();
+
+    status = { ...guest, profileRevision: 2 };
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    expect(screen.getByText("Гостевая задача после выхода")).toBeTruthy();
+    expect(ipc).not.toHaveBeenCalledWith("refresh_auth_session");
+  });
+
+  it("hides rejected task and preference snapshots until a newer revision arrives", async () => {
+    vi.useFakeTimers();
+    status = { ...linked, phase: "busy", email: null };
+    let changed = false;
+    handlers.list_tasks = (args) => {
+      if (args?.profileRevision === 2) return [task("Задача актуального профиля")];
+      if (changed) throw { code: "profile_changed" };
+      return [task("Задача прежнего профиля")];
+    };
+
+    render(<AppShell />);
+    fireEvent.click(screen.getByRole("button", { name: "Задачи" }));
+    await act(async () => {});
+    expect(screen.getByText("Задача прежнего профиля")).toBeTruthy();
+
+    changed = true;
+    fireEvent.click(screen.getByRole("button", { name: "Обновить список" }));
+    await act(async () => {});
+    expect(screen.queryByText("Задача прежнего профиля")).toBeNull();
+    expect(screen.getByText("Загрузка локального профиля…")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Настройки" }));
+    expect(screen.getByText("Загрузка локального профиля…")).toBeTruthy();
+
+    status = { ...guest, phase: "busy", profileRevision: 2 };
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    expect(ipc).toHaveBeenCalledWith("get_study_preferences", { profileRevision: 2 });
+    fireEvent.click(screen.getByRole("button", { name: "Задачи" }));
+    expect(screen.getByText("Задача актуального профиля")).toBeTruthy();
+    expect(screen.queryByText("Задача прежнего профиля")).toBeNull();
   });
 });

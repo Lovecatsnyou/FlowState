@@ -4,7 +4,7 @@ import { isTaskError } from "../domain/task";
 import { describeTaskError } from "../domain/task-display";
 import { getStudyPreferences, saveStudyPreferences } from "../services/study-preferences";
 
-export function useStudyPreferences(profileRevision = 0) {
+export function useStudyPreferences(profileRevision: number, onProfileChange: (revision: number) => void) {
   const [preferences, setPreferences] = useState<StudyPreferences | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -19,12 +19,13 @@ export function useStudyPreferences(profileRevision = 0) {
     try {
       setPreferences(await getStudyPreferences(profileRevision));
     } catch (error) {
+      if (isTaskError(error) && error.code === "profile_changed") onProfileChange(profileRevision);
       setReadError(describeTaskError(error));
     } finally {
       inFlight.current = false;
       setLoading(false);
     }
-  }, [profileRevision]);
+  }, [profileRevision, onProfileChange]);
 
   useEffect(() => {
     void reload();
@@ -38,6 +39,7 @@ export function useStudyPreferences(profileRevision = 0) {
       setPreferences(await saveStudyPreferences(input, profileRevision));
       return null;
     } catch (error) {
+      if (isTaskError(error) && error.code === "profile_changed") onProfileChange(profileRevision);
       return isTaskError(error) && error.code === "validation_error"
         ? "Проверьте количество минут для каждого дня."
         : describeTaskError(error);

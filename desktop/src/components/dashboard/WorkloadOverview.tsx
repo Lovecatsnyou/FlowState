@@ -18,7 +18,7 @@ export function WorkloadOverview({ days, preferences }: { days: readonly Workloa
           return (
             <li key={day.date} data-level={day.level} className="workload-day">
               <time dateTime={day.date}>{formatDeadline(day.date)}</time>
-              <span>{day.taskCount} задач</span>
+              <span>Задач {day.taskCount}</span>
               <span>{day.totalMinutes} / {limit} мин</span>
               <strong>{labels[day.level]}</strong>
               <meter aria-hidden="true" min={0} max={scale} value={Math.min(scale, day.totalMinutes)} />

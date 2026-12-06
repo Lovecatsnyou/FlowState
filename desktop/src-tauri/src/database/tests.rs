@@ -42,14 +42,14 @@ fn creates_a_file_and_applies_the_initial_schema() {
     let data_dir = directory.path().join("app-data");
     assert!(!data_dir.exists());
 
-    assert_eq!(initialize(&data_dir).unwrap(), 1);
+    assert_eq!(initialize(&data_dir).unwrap(), 2);
     assert!(database_file(&data_dir).is_file());
 
     let database = connection::open(&data_dir).unwrap();
     let version: u32 = database
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 1);
+    assert_eq!(version, 2);
 
     let mode: String = database
         .pragma_query_value(None, "journal_mode", |row| row.get(0))
@@ -89,7 +89,7 @@ fn repeated_initialization_does_not_create_another_guest() {
     initialize(path).unwrap();
     let original_guest = guest_id(&connection::open(path).unwrap());
 
-    assert_eq!(initialize(path).unwrap(), 1);
+    assert_eq!(initialize(path).unwrap(), 2);
     let database = connection::open(path).unwrap();
     let profile_count: u32 = database
         .query_row("SELECT count(*) FROM profiles", [], |row| row.get(0))
@@ -122,7 +122,7 @@ fn reopens_tasks_and_preferences_after_linking_the_guest_account() {
         profile
     };
 
-    assert_eq!(initialize(path).unwrap(), 1);
+    assert_eq!(initialize(path).unwrap(), 2);
     let database = connection::open(path).unwrap();
     let saved: (String, String, String, u32) = database
         .query_row(
@@ -268,6 +268,7 @@ fn a_failed_migration_rolls_back_all_pending_steps() {
         &mut database,
         &[
             "",
+            "",
             "CREATE TABLE staged (value TEXT);
              UPDATE tasks SET title = 'Изменение из миграции';",
             "CREATE TABLE another (value TEXT NOT NULL);
@@ -288,7 +289,7 @@ fn a_failed_migration_rolls_back_all_pending_steps() {
     let version: u32 = database
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 1);
+    assert_eq!(version, 2);
 }
 
 #[test]
@@ -299,9 +300,13 @@ fn successful_forward_migrations_keep_existing_rows() {
     let profile = guest_id(&database);
     add_task(&database, &profile, "Исходная задача");
 
-    let migrations = ["", "ALTER TABLE tasks ADD COLUMN extra TEXT DEFAULT 'v2';"];
-    assert_eq!(apply_migrations(&mut database, &migrations).unwrap(), 2);
-    assert_eq!(apply_migrations(&mut database, &migrations).unwrap(), 2);
+    let migrations = [
+        "",
+        "",
+        "ALTER TABLE tasks ADD COLUMN extra TEXT DEFAULT 'v2';",
+    ];
+    assert_eq!(apply_migrations(&mut database, &migrations).unwrap(), 3);
+    assert_eq!(apply_migrations(&mut database, &migrations).unwrap(), 3);
     let stored: (String, String) = database
         .query_row("SELECT title, extra FROM tasks", [], |row| {
             Ok((row.get(0)?, row.get(1)?))
@@ -318,7 +323,7 @@ fn refuses_a_newer_schema_without_modifying_the_file() {
     {
         let database = connection::open(path).unwrap();
         add_task(&database, &guest_id(&database), "Существующая задача");
-        database.pragma_update(None, "user_version", 2).unwrap();
+        database.pragma_update(None, "user_version", 3).unwrap();
     }
     let file = database_file(path);
     let original = fs::read(&file).unwrap();
@@ -326,8 +331,8 @@ fn refuses_a_newer_schema_without_modifying_the_file() {
     assert!(matches!(
         initialize(path),
         Err(DatabaseError::UnsupportedVersion {
-            found: 2,
-            supported: 1,
+            found: 3,
+            supported: 2,
         })
     ));
     assert_eq!(fs::read(file).unwrap(), original);
@@ -383,12 +388,47 @@ fn concurrent_initialization_creates_only_one_guest() {
             initialize(path).unwrap()
         });
         barrier.wait();
-        assert_eq!(initialize(path).unwrap(), 1);
-        assert_eq!(other.join().unwrap(), 1);
+        assert_eq!(initialize(path).unwrap(), 2);
+        assert_eq!(other.join().unwrap(), 2);
     });
     let count: u32 = connection::open(path)
         .unwrap()
         .query_row("SELECT count(*) FROM profiles", [], |row| row.get(0))
         .unwrap();
     assert_eq!(count, 1);
+}
+
+#[test]
+fn migrates_version_one_without_changing_guest_task_or_preferences() {
+    let dir = tempdir().unwrap();
+    let mut connection = connection::open(dir.path()).unwrap();
+    apply_migrations(
+        &mut connection,
+        &[include_str!("../../migrations/0001_initial.sql")],
+    )
+    .unwrap();
+    let guest = guest_id(&connection);
+    add_task(&connection, &guest, "Существующая задача");
+    connection
+        .execute("UPDATE study_preferences SET monday_minutes = 75", [])
+        .unwrap();
+    let snapshot =
+        |database: &Connection| {
+            database.query_row(
+            "SELECT tasks.profile_id, tasks.id, tasks.title, study_preferences.monday_minutes
+             FROM tasks JOIN study_preferences USING (profile_id)",
+            [],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?,
+                      row.get::<_, String>(2)?, row.get::<_, i64>(3)?)),
+        ).unwrap()
+        };
+    let before = snapshot(&connection);
+    drop(connection);
+    assert_eq!(initialize(dir.path()).unwrap(), 2);
+    let connection = connection::open(dir.path()).unwrap();
+    assert_eq!(snapshot(&connection), before);
+    let state = crate::repositories::profiles::read(&connection).unwrap();
+    assert_eq!(state.guest_id, guest);
+    assert_eq!(state.active_id, state.guest_id);
+    assert_eq!(state.revision, 0);
 }

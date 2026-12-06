@@ -99,7 +99,7 @@ fn database_status_returns_ready_after_real_initialization() {
         Ok(json!({
             "storage": "sqlite",
             "state": "ready",
-            "schemaVersion": 1,
+            "schemaVersion": 2,
         }))
     );
     assert!(directory.path().join("storage/flowstate.sqlite3").is_file());
@@ -126,14 +126,14 @@ fn database_status_reports_an_incompatible_schema_version() {
     database::initialize(directory.path()).unwrap();
     let database =
         rusqlite::Connection::open(directory.path().join("storage/flowstate.sqlite3")).unwrap();
-    database.pragma_update(None, "user_version", 2).unwrap();
+    database.pragma_update(None, "user_version", 3).unwrap();
     drop(database);
     assert_eq!(
         request("get_database_status", Some(directory.path()), false),
         Ok(json!({
             "storage": "sqlite",
             "state": "error",
-            "schemaVersion": 2,
+            "schemaVersion": 3,
             "error": "incompatible_schema",
         }))
     );
@@ -274,10 +274,7 @@ fn task_ipc_reports_database_and_profile_errors_without_details() {
     {
         let connection = database::open_existing(path).unwrap();
         connection
-            .execute(
-                "INSERT INTO profiles (id) VALUES ('46b2d42c-66dc-4e4b-ac5f-743481333732')",
-                [],
-            )
+            .execute("DELETE FROM local_profile_state", [])
             .unwrap();
     }
     let (_app, ambiguous) = test_window(Some(path));
@@ -286,7 +283,7 @@ fn task_ipc_reports_database_and_profile_errors_without_details() {
         Err(json!({"code":"profile_unavailable"})),
     );
     let connection = database::open_existing(path).unwrap();
-    connection.pragma_update(None, "user_version", 2).unwrap();
+    connection.pragma_update(None, "user_version", 3).unwrap();
     assert_eq!(
         invoke(&ambiguous, "list_tasks", json!({}), false),
         Err(json!({"code":"database_unavailable"})),
@@ -397,7 +394,7 @@ fn study_preferences_ipc_rejects_an_ambiguous_profile() {
     let connection = database::open_existing(path).unwrap();
     connection
         .execute(
-            "INSERT INTO profiles (id) VALUES ('11111111-1111-4111-8111-111111111111')",
+            "UPDATE profiles SET supabase_user_id = '11111111-1111-4111-8111-111111111111'",
             [],
         )
         .unwrap();

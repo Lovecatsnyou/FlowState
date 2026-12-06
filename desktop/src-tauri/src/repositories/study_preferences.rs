@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     domain::task::ValidationError,
-    repositories::tasks::{RepositoryError, with_active_profile},
+    repositories::{profiles, tasks::RepositoryError},
 };
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -20,10 +20,11 @@ pub(crate) struct StudyPreferences {
     sunday: i64,
 }
 
-pub(crate) fn load(data_dir: &Path) -> Result<StudyPreferences, RepositoryError> {
-    with_active_profile(
+pub(crate) fn load(data_dir: &Path, revision: i64) -> Result<StudyPreferences, RepositoryError> {
+    profiles::with_active(
         data_dir,
         TransactionBehavior::Deferred,
+        revision,
         |connection, profile_id| {
             Ok(connection.query_row(
                 "SELECT monday_minutes, tuesday_minutes, wednesday_minutes, thursday_minutes,
@@ -48,6 +49,7 @@ pub(crate) fn load(data_dir: &Path) -> Result<StudyPreferences, RepositoryError>
 
 pub(crate) fn save(
     data_dir: &Path,
+    revision: i64,
     input: StudyPreferences,
 ) -> Result<StudyPreferences, RepositoryError> {
     let minutes = [
@@ -63,9 +65,10 @@ pub(crate) fn save(
         return Err(ValidationError("input").into());
     }
 
-    with_active_profile(
+    profiles::with_active(
         data_dir,
         TransactionBehavior::Immediate,
+        revision,
         |connection, profile_id| {
             let changes = connection.execute(
                 "UPDATE study_preferences SET monday_minutes = ?1, tuesday_minutes = ?2,

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { CalendarSessions } from "../components/calendar/CalendarSessions";
 import { PagedList } from "../components/planning/PlanDetails";
 import { Icon } from "../components/Icon";
 import { formatCalendarMonth, getCalendarDays, monthForDate, monthStart, parseDeadline, shiftMonth } from "../domain/planning/task-calendar";
@@ -14,7 +15,7 @@ export function CalendarPage({ view }: { view: PlanningView }) {
   const [picked, setPicked] = useState<string | null>(null);
   const [jump, setJump] = useState("");
   const [jumpError, setJumpError] = useState(false);
-  const { today, deadlines } = view;
+  const { today, deadlines, plan } = view;
   const selected = picked ?? today;
   const month = monthForDate(selected);
   const previous = shiftMonth(month, -1);
@@ -55,16 +56,22 @@ export function CalendarPage({ view }: { view: PlanningView }) {
                 {cells.slice(row * 7, row * 7 + 7).map((cell, column) => {
                   if (!cell) return <td key={column} className="calendar-blank" />;
                   const count = deadlines.get(cell.key)?.length ?? 0;
+                  const sessions = plan.day(cell.key)?.tasks.length ?? 0;
                   return (
                     <td key={column} data-outside={!cell.inMonth}>
                       <button type="button" className="calendar-day" aria-pressed={selected === cell.key}
                         aria-current={today === cell.key ? "date" : undefined}
-                        aria-label={`${formatDeadline(cell.key)} · Дедлайнов ${count}`}
+                        aria-label={`${formatDeadline(cell.key)} · Дедлайнов ${count}${sessions ? ` · Учебных сессий ${sessions}` : ""}`}
                         onClick={() => setPicked(cell.key)}>
                         <time dateTime={cell.key}>{cell.number}</time>
                         {count > 0 && (
                           <span aria-hidden="true" className="calendar-marker">
                             <Icon name="tasks" />{count > 99 ? "99+" : count}
+                          </span>
+                        )}
+                        {sessions > 0 && (
+                          <span aria-hidden="true" className="calendar-marker calendar-marker--sessions">
+                            <Icon name="clock" />{sessions > 99 ? "99+" : sessions}
                           </span>
                         )}
                       </button>
@@ -75,7 +82,10 @@ export function CalendarPage({ view }: { view: PlanningView }) {
             ))}
           </tbody>
         </table>
-        <p className="calendar-legend"><Icon name="tasks" /> Дедлайны</p>
+        <div className="calendar-legend">
+          <span><Icon name="tasks" /> Дедлайны</span>
+          <span className="calendar-marker--sessions"><Icon name="clock" /> Учебные сессии</span>
+        </div>
         <form className="calendar-jump" noValidate onSubmit={jumpToDate}>
           <label className="form-field">
             Перейти к дате
@@ -98,6 +108,7 @@ export function CalendarPage({ view }: { view: PlanningView }) {
             </li>
           )} />
         )}
+        <CalendarSessions date={selected} plan={plan} />
       </section>
     </div>
   );

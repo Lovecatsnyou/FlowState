@@ -6,9 +6,9 @@ import {
 
 const pollInterval = 2_000;
 
-export function useSync(revision: number, onProfileChange: (revision: number) => void, showConflicts: boolean) {
+export function useSync(revision: number, onProfileChange: (revision: number) => void, showConflicts: boolean, active: boolean) {
   const [status, setStatus] = useState<SyncStatus | null>(null);
-  const [conflicts, setConflicts] = useState<SyncConflict[]>([]);
+  const [conflicts, setConflicts] = useState<{ revision: number; rows: SyncConflict[] } | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -22,7 +22,7 @@ export function useSync(revision: number, onProfileChange: (revision: number) =>
     decision: SyncDecision;
   }) => {
     const poll = command === "get_sync_status";
-    if (mutating.current || (poll && polling.current)) return;
+    if (!active || mutating.current || (poll && polling.current)) return;
     const run = generation.current;
     const id = ++requestId.current;
     const isCurrent = () => run === generation.current && id === requestId.current;
@@ -44,15 +44,15 @@ export function useSync(revision: number, onProfileChange: (revision: number) =>
       setStatus(current);
       if (showConflicts && current.conflicts > 0) {
         const rows = await syncConflicts(revision);
-        if (isCurrent()) setConflicts(rows);
+        if (isCurrent()) setConflicts({ revision, rows });
       } else {
-        setConflicts([]);
+        setConflicts(null);
       }
     } catch (failure) {
       if (!isCurrent()) return;
       if (failure === "profile_changed") {
         setStatus(null);
-        setConflicts([]);
+        setConflicts(null);
         onProfileChange(revision);
       }
       if (poll) setReadError(describeSyncError(failure));
@@ -66,11 +66,12 @@ export function useSync(revision: number, onProfileChange: (revision: number) =>
         }
       }
     }
-  }, [revision, onProfileChange, showConflicts]);
+  }, [revision, onProfileChange, showConflicts, active]);
 
   useEffect(() => {
-    function reload() { void request("get_sync_status"); }
     setBusy(false);
+    if (!active) return;
+    function reload() { void request("get_sync_status"); }
     reload();
     const timer = window.setInterval(reload, pollInterval);
     window.addEventListener("focus", reload);
@@ -83,9 +84,18 @@ export function useSync(revision: number, onProfileChange: (revision: number) =>
       window.removeEventListener("focus", reload);
       window.removeEventListener("online", reload);
     };
-  }, [request]);
+  }, [active, request]);
 
-  return { status, conflicts, busy, error: actionError ?? readError, request };
+  useEffect(() => {
+    setReadError(null);
+    setActionError(null);
+  }, [revision]);
+
+  return {
+    status: active && status?.profileRevision === revision ? status : null,
+    conflicts: active && conflicts?.revision === revision ? conflicts.rows : [],
+    busy, error: actionError ?? readError, request,
+  };
 }
 
 export type SyncController = ReturnType<typeof useSync>;

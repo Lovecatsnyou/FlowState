@@ -498,6 +498,13 @@ fn receive(db: &Connection, profile: &str, change: Change) -> rusqlite::Result<(
         return Ok(());
     }
     let record = Record { profile, kind, id };
+    if !change.incompatible && db.execute(
+        "DELETE FROM sync_conflicts WHERE profile_id = ?1 AND entity_kind = ?2 AND entity_id = ?3
+          AND kind = 'incompatible' AND base_snapshot = local_snapshot",
+        params![profile, kind.as_str(), id],
+    )? != 0 {
+        return record.apply(db, &change.data, Some(&change));
+    }
     if db.execute(
         "UPDATE sync_conflicts SET conflict_id = ?1, kind = CASE WHEN ?5 THEN 'incompatible'
              WHEN kind = 'rejected' THEN kind
@@ -519,12 +526,8 @@ fn receive(db: &Connection, profile: &str, change: Change) -> rusqlite::Result<(
         return reconcile(db, record, &local.base, &local.desired, Some(&change));
     }
     if change.incompatible {
-        return record.conflict(
-            db,
-            "incompatible",
-            &Value::Null,
-            &current(db, profile, kind, id)?,
-        );
+        let local = current(db, profile, kind, id)?;
+        return record.conflict(db, "incompatible", &local, &local);
     }
     record.apply(db, &change.data, Some(&change))
 }

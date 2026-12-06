@@ -458,6 +458,12 @@ h2 { line-height: 1.24; }
   overflow-wrap: anywhere;
 }
 
+.sync-panel {
+  max-width: 46rem;
+  margin-block-start: 1rem;
+  padding: 1.25rem;
+}
+
 .sync-panel h2, .sync-panel h3, .sync-panel p, .sync-fields, .sync-fields dd {
   margin: 0;
 }

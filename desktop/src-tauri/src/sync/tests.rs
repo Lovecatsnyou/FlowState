@@ -370,3 +370,60 @@ fn disable_reenable_and_profile_switch_reject_old_responses_without_losing_queue
 
 #[path = "live_test.rs"]
 mod live;
+
+#[test]
+fn legacy_history_follows_a_later_tombstone_unless_a_local_edit_needs_review() {
+    let (dir, scope) = fixture();
+    let path = dir.path();
+    let revision = scope.profile.revision;
+    let clean = Uuid::new_v4().to_string();
+    let edited = Uuid::new_v4().to_string();
+    store::save_page(
+        path,
+        &scope,
+        0,
+        page(
+            2,
+            2,
+            &[
+                change(&clean, 1, task_data("Архив")),
+                change(&edited, 2, task_data("Рабочая")),
+            ],
+        ),
+    )
+    .unwrap();
+    let legacy = |id, version| Change {
+        incompatible: true,
+        ..change(id, version, Value::Null)
+    };
+    store::save_page(
+        path,
+        &scope,
+        2,
+        page(4, 4, &[legacy(&clean, 3), legacy(&edited, 4)]),
+    )
+    .unwrap();
+    assert_eq!(store::conflicts(path, revision).unwrap().len(), 2);
+    edit(path, revision, &edited, "Моя сохранённая правка");
+    store::save_page(
+        path,
+        &scope,
+        4,
+        page(
+            6,
+            6,
+            &[
+                change(&clean, 5, Value::Null),
+                change(&edited, 6, Value::Null),
+            ],
+        ),
+    )
+    .unwrap();
+    let list = tasks(path, revision);
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].id, edited);
+    let conflicts = serde_json::to_value(store::conflicts(path, revision).unwrap()).unwrap();
+    assert_eq!(conflicts.as_array().unwrap().len(), 1);
+    assert_eq!(conflicts[0]["reason"], "deleted");
+    assert_eq!(conflicts[0]["local"]["title"], "Моя сохранённая правка");
+}

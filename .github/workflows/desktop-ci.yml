@@ -5,6 +5,7 @@ on:
     branches:
       - develop/desktop
       - feature/FLOW-32-dashboard-calendar-planner
+      - feature/FLOW-33-desktop-ci
     paths:
       - 'desktop/**'
       - 'lib/**'

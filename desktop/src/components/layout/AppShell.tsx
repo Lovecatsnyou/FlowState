@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DatabaseConnection } from "../DatabaseIndicator";
 import { PlanningPage } from "../planning/PlanningPage";
 import { PlanningPreview } from "../planning/PlanningPreview";
@@ -7,7 +7,8 @@ import { usePlanning } from "../../hooks/usePlanning";
 import { DashboardPage } from "../../pages/DashboardPage";
 import { CalendarPage } from "../../pages/CalendarPage";
 import { useStudyPreferences } from "../../hooks/useStudyPreferences";
-import { useAuth } from "../../hooks/useAuth";
+import { useSync } from "../../hooks/useSync";
+import { useAuth, type AuthController } from "../../hooks/useAuth";
 import { AccountPage } from "../../pages/AccountPage";
 import { useTasks } from "../../hooks/useTasks";
 import { TasksPage } from "../../pages/TasksPage";
@@ -36,30 +37,44 @@ export function AppShell() {
       <Sidebar section={section} database={database} onNavigate={setSection} />
       <main className="workspace">
         {section === "about" ? <HomePage />
-          : section === "account" ? <AccountPage auth={auth} />
-          : auth.switching || auth.loading || auth.profileOutdated ? <section className="page">
+          : auth.switching || auth.loading || auth.profileOutdated
+          ? section === "account" ? <AccountPage auth={auth} /> : <section className="page">
             <h1>{sectionLabels[section]}</h1>
             <p role="status">Загрузка локального профиля…</p>
           </section>
           : <ProfileWorkspace key={auth.profileRevision} revision={auth.profileRevision}
-            today={today} section={section} navigate={setSection} onProfileChange={auth.reportProfileChange} />}
+            today={today} section={section} navigate={setSection} auth={auth} />}
       </main>
     </div>
   );
 }
 
-function ProfileWorkspace({ revision, today, section, navigate, onProfileChange }: {
+function ProfileWorkspace({ revision, today, section, navigate, auth }: {
   revision: number;
   today: ReturnType<typeof useLocalDate>;
   section: Section;
   navigate: (section: Section) => void;
-  onProfileChange: (revision: number) => void;
+  auth: AuthController;
 }) {
-  const tasks = useTasks(revision, onProfileChange);
-  const study = useStudyPreferences(revision, onProfileChange);
+  const tasks = useTasks(revision, auth.reportProfileChange);
+  const study = useStudyPreferences(revision, auth.reportProfileChange);
   const planning = usePlanning(tasks, study, today);
+  const sync = useSync(revision, auth.reportProfileChange, section === "account");
+  const applied = useRef(0);
+  const cloudRevision = sync.status?.dataRevision;
+  const localBusy = tasks.loading || tasks.saving || study.loading || study.saving;
+  const reloadTasks = tasks.reload;
+  const reloadStudy = study.reload;
+
+  useEffect(() => {
+    if (localBusy || cloudRevision === undefined || cloudRevision <= applied.current) return;
+    applied.current = cloudRevision;
+    void reloadTasks();
+    void reloadStudy();
+  }, [cloudRevision, localBusy, reloadTasks, reloadStudy]);
 
   return <>
+    {section === "account" && <AccountPage auth={auth} sync={sync} />}
     {section === "home" && <PlanningPage title="Главная" data={planning}>
       {(view) => <DashboardPage view={view} navigate={navigate} />}
     </PlanningPage>}

@@ -37,3 +37,50 @@ export function calendarWindowEnd(start: string, days: number) {
   const end = calendarTime(start) + (days - 1) * millisecondsPerDay;
   return dateKey(new Date(Math.min(end, lastCalendarTime)));
 }
+
+export type CalendarMonth = { year: number; month: number };
+
+export function monthForDate(value: string): CalendarMonth {
+  const date = new Date(calendarTime(value));
+  return { year: date.getUTCFullYear(), month: date.getUTCMonth() };
+}
+
+export function monthStart({ year, month }: CalendarMonth): string {
+  return `${String(year).padStart(4, "0")}-${String(month + 1).padStart(2, "0")}-01`;
+}
+
+export function shiftMonth({ year, month }: CalendarMonth, offset: number): CalendarMonth | null {
+  const index = year * 12 + month + offset;
+  if (!Number.isSafeInteger(index) || index < 0 || index >= 10_000 * 12) return null;
+  return { year: Math.floor(index / 12), month: index % 12 };
+}
+
+export function getCalendarDays(month: CalendarMonth) {
+  const firstTime = calendarTime(monthStart(month));
+  const first = new Date(firstTime);
+  const leading = (first.getUTCDay() + 6) % 7;
+  const last = new Date(first);
+  last.setUTCMonth(month.month + 1, 0);
+  const cells = Math.ceil((leading + last.getUTCDate()) / 7) * 7;
+
+  return Array.from({ length: cells }, (_, index) => {
+    const time = firstTime + (index - leading) * millisecondsPerDay;
+    if (time < firstCalendarTime || time > lastCalendarTime) return null;
+    const date = new Date(time);
+    return {
+      key: dateKey(date),
+      number: date.getUTCDate(),
+      inMonth: date.getUTCMonth() === month.month,
+    };
+  });
+}
+
+const monthName = new Intl.DateTimeFormat("ru-RU", { month: "long", timeZone: "UTC" });
+
+export function formatCalendarMonth(month: CalendarMonth): string {
+  return `${monthName.format(calendarTime(monthStart(month)))} ${String(month.year).padStart(4, "0")}`;
+}
+
+export function calendarDaysBetween(start: string, end: string): number {
+  return (calendarTime(end) - calendarTime(start)) / millisecondsPerDay;
+}

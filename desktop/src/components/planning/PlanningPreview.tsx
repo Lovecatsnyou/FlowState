@@ -1,76 +1,60 @@
-import { useMemo } from "react";
-import { createCalendarPlan } from "../../domain/planning/calendar-plan";
-import type { PlanIssue } from "../../domain/planning/planner";
-import { availableMinutes, type StudyPreferences } from "../../domain/planning/study-preferences";
-import { parseDeadline } from "../../domain/planning/task-calendar";
-import { analyzeWorkload, type WorkloadLevel } from "../../domain/planning/workload";
-import type { Task } from "../../domain/task";
+import { useState } from "react";
+import type { PlanningView } from "../../domain/planning/view";
+import { addCalendarDays, calendarDaysBetween } from "../../domain/planning/task-calendar";
 import { formatDeadline } from "../../domain/task-display";
-import { useLocalDate } from "../../hooks/useLocalDate";
+import { PlanIssues, PlanSessions } from "./PlanDetails";
 
-const levelLabels: Record<WorkloadLevel, string> = { low: "Низкая", medium: "Средняя", high: "Высокая" };
-const issueLabels: Record<PlanIssue["reason"], string> = {
-  invalid_deadline: "Некорректный дедлайн",
-  overdue: "Дедлайн прошёл",
-  insufficient_time: "Не хватает доступного времени",
-  horizon_exceeded: "За пределами горизонта планирования",
-};
+const daysPerWeek = 7;
 
-export function PlanningPreview({ tasks, preferences }: { tasks: readonly Task[]; preferences: StudyPreferences }) {
-  const today = useLocalDate();
-  const calculation = useMemo(() => (
-    parseDeadline(today) ? {
-      workload: analyzeWorkload(tasks, today, preferences),
-      plan: createCalendarPlan(tasks, today, preferences),
-    } : null
-  ), [tasks, today, preferences]);
-
-  if (!calculation) {
-    return <p role="status">Текущая дата выходит за поддерживаемый календарный диапазон.</p>;
-  }
-
-  const { workload, plan } = calculation;
-  const limited = plan.issues.some((issue) => issue.reason === "horizon_exceeded");
+export function PlanningPreview({ view }: { view: PlanningView }) {
+  const { today, plan } = view;
+  const [offset, setOffset] = useState(0);
+  const dayCount = calendarDaysBetween(today, plan.horizonEnd) + 1;
+  const maxWeek = Math.floor((dayCount - 1) / daysPerWeek);
+  const week = Math.min(offset, maxWeek);
+  const start = week * daysPerWeek;
+  const dates = Array.from({ length: Math.min(daysPerWeek, dayCount - start) },
+    (_, index) => addCalendarDays(today, start + index));
+  const first = dates[0];
+  const last = dates[dates.length - 1];
 
   return (
     <>
       <section className="task-panel study-panel" aria-labelledby="study-week">
-        <h2 id="study-week">{workload.length === 7 ? "Расчёт на семь дней" : "Расчёт до конца календарного диапазона"}</h2>
-        <p>Нагрузка учитывает задачи по дедлайнам. План распределяет работу по доступному времени.</p>
-        <ul className="study-days" aria-label="Нагрузка и план по дням">
-          {workload.map((day) => {
-            const scheduled = plan.day(day.date);
+        <h2 id="study-week">{dayCount < daysPerWeek ? "Расчёт до конца календарного диапазона" : "Учебный план"}</h2>
+        <p>Порядок занятий учитывает дедлайны, приоритеты и доступное время.</p>
+        <p>Горизонт автоматического расчёта заканчивается <time dateTime={plan.horizonEnd}>{formatDeadline(plan.horizonEnd)}</time>.</p>
+        <div className="planner-toolbar">
+          <div className="study-controls" role="group" aria-label="Просмотр недель">
+            <button type="button" className="icon-button" disabled={week === 0} aria-label="Предыдущая неделя"
+              onClick={() => setOffset(week - 1)}><span aria-hidden="true">←</span></button>
+            <button type="button" className="button" disabled={week === 0} onClick={() => setOffset(0)}>Текущая неделя</button>
+            <button type="button" className="icon-button" disabled={week === maxWeek} aria-label="Следующая неделя"
+              onClick={() => setOffset(week + 1)}><span aria-hidden="true">→</span></button>
+          </div>
+          <p aria-live="polite">
+            <time dateTime={first}>{formatDeadline(first)}</time>
+            {last !== first && <> — <time dateTime={last}>{formatDeadline(last)}</time></>}
+          </p>
+        </div>
+        <ul className="planner-days" aria-label="План по дням">
+          {dates.map((date) => {
+            const day = plan.day(date);
+            if (!day) return null;
             return (
-              <li key={day.date} className="study-day">
-                <time dateTime={day.date}>{formatDeadline(day.date)}</time>
-                <span>Нагрузка {levelLabels[day.level].toLowerCase()} · {day.totalMinutes} мин · задач {day.taskCount}</span>
-                {scheduled?.tasks.length ? (
-                  <details>
-                    <summary>План {scheduled.totalMinutes} из {scheduled.availableMinutes} мин</summary>
-                    <ul>{scheduled.tasks.map((item) => <li key={item.taskId}>{item.title} · {item.minutes} мин</li>)}</ul>
-                  </details>
-                ) : <span>План 0 из {availableMinutes(day.date, preferences)} мин</span>}
+              <li key={date} className="planner-day">
+                <header className="planner-day-header">
+                  <time dateTime={date}>{formatDeadline(date)}</time>
+                  <span>План {day.totalMinutes} из {day.availableMinutes} мин</span>
+                  <span>Свободно {day.freeMinutes} мин</span>
+                </header>
+                <PlanSessions items={day.tasks} />
               </li>
             );
           })}
         </ul>
       </section>
-      {plan.issues.length > 0 && (
-        <section className="task-panel study-panel" aria-labelledby="study-issues">
-          <h2 id="study-issues">Нераспределённое время</h2>
-          {limited && (
-            <p role="status">
-              Горизонт автоматического расчёта заканчивается <time dateTime={plan.horizonEnd}>{formatDeadline(plan.horizonEnd)}</time>.
-              {" "}Нераспределённые минуты остаются в оценке задачи.
-            </p>
-          )}
-          <ul className="study-issues">
-            {plan.issues.map((issue) => (
-              <li key={issue.taskId}><strong>{issue.title}</strong> · {issueLabels[issue.reason]} · {issue.unallocatedMinutes} мин</li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <PlanIssues issues={plan.issues} horizonEnd={plan.horizonEnd} showHorizon={false} />
     </>
   );
 }

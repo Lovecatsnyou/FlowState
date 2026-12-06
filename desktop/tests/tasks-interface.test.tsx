@@ -107,6 +107,7 @@ async function start(tasks: Task[] = []) {
   list.mockResolvedValue(tasks);
   const user = userEvent.setup();
   render(<AppShell />);
+  await user.click(screen.getByRole("button", { name: "Задачи" }));
   if (tasks.length) await screen.findByRole("list", { name: "Список задач" });
   else await screen.findByRole("heading", { name: "Пока нет задач" });
   return user;
@@ -279,6 +280,7 @@ describe("Экран задач", () => {
     const user = userEvent.setup();
     list.mockRejectedValueOnce(failure);
     render(<AppShell />);
+    await user.click(screen.getByRole("button", { name: "Задачи" }));
     expect((await screen.findByRole("alert")).textContent).toContain(message);
     expect(screen.queryByText("Пока нет задач")).toBeNull();
     expect(screen.queryByText("/private/path")).toBeNull();
@@ -341,12 +343,12 @@ describe("Экран задач", () => {
     expect(calls("list_tasks")).toHaveLength(2);
   });
 
-  it("сохраняет диагностику и явно отмечает будущие разделы", async () => {
+  it("сохраняет диагностику в отдельном доступном разделе", async () => {
     const user = await start();
-    await user.click(screen.getByRole("button", { name: "Календарь — в разработке" }));
+    await user.click(screen.getByRole("button", { name: "Календарь" }));
     expect(screen.getByRole("heading", { name: "Календарь" })).toBeTruthy();
-    expect(screen.getByText("Раздел в разработке")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Главная" }));
+    expect(await screen.findByRole("table")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "О приложении" }));
     await screen.findByText("Rust подключён");
     expect(screen.getByText("Версия схемы SQLite")).toBeTruthy();
   });
@@ -412,7 +414,7 @@ describe("доступность и расчёт учебного плана", (
     await user.selectOptions(screen.getByLabelText("Статус: Задачи по алгебре"), "completed");
     await user.click(screen.getByRole("button", { name: "Планировщик" }));
     await screen.findByText("План 0 из 30 мин");
-    expect(screen.queryByRole("heading", { name: "Нераспределённое время" })).toBeNull();
+    expect(screen.getByText("Нераспределённых минут нет.")).toBeTruthy();
   });
 
   it("показывает границу расчёта и остаток отдельно от нехватки времени", async () => {

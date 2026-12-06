@@ -1,7 +1,5 @@
-import { PlanningPreview } from "../components/planning/PlanningPreview";
 import { StudyPreferencesForm } from "../components/planning/StudyPreferencesForm";
 import type { StudyPreferencesController } from "../hooks/useStudyPreferences";
-import type { TasksController } from "../hooks/useTasks";
 
 function StudyError({ message, retry }: { message: string; retry: () => void }) {
   return (
@@ -12,29 +10,22 @@ function StudyError({ message, retry }: { message: string; retry: () => void }) 
   );
 }
 
-export function StudyPage({ section, study, tasks }: {
-  section: "planner" | "settings";
+export function StudyPage({ study, reload }: {
   study: StudyPreferencesController;
-  tasks: TasksController;
+  reload: () => void;
 }) {
   let content;
   if (study.readError) {
-    content = <StudyError message={study.readError} retry={() => void study.reload()} />;
-  } else if (!study.preferences) {
+    content = <StudyError message={study.readError} retry={reload} />;
+  } else if (study.loading || !study.preferences) {
     content = <p role="status">Загрузка недельной доступности…</p>;
-  } else if (section === "settings") {
-    content = <StudyPreferencesForm preferences={study.preferences} saving={study.saving} onSave={study.save} />;
-  } else if (tasks.error) {
-    content = <StudyError message={tasks.error} retry={() => void tasks.reload()} />;
-  } else if (!tasks.tasks) {
-    content = <p role="status">Загрузка задач…</p>;
   } else {
-    content = <PlanningPreview tasks={tasks.tasks} preferences={study.preferences} />;
+    content = <StudyPreferencesForm preferences={study.preferences} saving={study.saving} onSave={study.save} />;
   }
 
   return (
     <section className="page study-page" aria-labelledby="study-title">
-      <h1 id="study-title">{section === "planner" ? "Планировщик" : "Настройки"}</h1>
+      <h1 id="study-title">Настройки</h1>
       {content}
     </section>
   );

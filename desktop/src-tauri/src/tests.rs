@@ -14,7 +14,8 @@ use super::{commands::database_status::DatabaseState, with_commands};
 use crate::database;
 
 fn test_window(data_dir: Option<&Path>) -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
-    let mut builder = with_commands(mock_builder());
+    let mut builder =
+        with_commands(mock_builder()).manage(crate::commands::auth::AuthState::default());
     if let Some(path) = data_dir {
         builder = builder.manage(DatabaseState::start(Ok(path.to_path_buf())));
     }
@@ -408,5 +409,45 @@ fn study_preferences_ipc_rejects_an_ambiguous_profile() {
             invoke(&window, command, body, false),
             Err(json!({"code": "profile_unavailable"})),
         );
+    }
+}
+
+#[test]
+fn auth_commands_deny_remote_origins_and_reject_identity_injection() {
+    let dir = tempdir().unwrap();
+    let (_app, window) = test_window(Some(dir.path()));
+    for command in [
+        "get_auth_status",
+        "sign_in",
+        "sign_up",
+        "refresh_auth_session",
+        "link_guest_profile",
+        "use_account_profile",
+        "sign_out",
+    ] {
+        let error = invoke(&window, command, json!({}), true).unwrap_err();
+        assert!(
+            error
+                .as_str()
+                .is_some_and(|text| text.contains("not allowed")),
+            "{command}: {error}"
+        );
+    }
+    assert_eq!(
+        invoke(
+            &window,
+            "sign_in",
+            json!({
+                "input": {"email":"student@example.test", "password":"placeholder", "supabaseUserId":"arbitrary"}
+            }),
+            false
+        ),
+        Err(json!({"code":"invalid_input"}))
+    );
+    let state = invoke(&window, "get_auth_status", json!({}), false).unwrap();
+    assert_eq!(state["localProfile"], "guest");
+    assert_eq!(state["profileRevision"], 0);
+    for field in ["accessToken", "refreshToken", "password", "supabaseUserId"] {
+        assert!(state.get(field).is_none());
     }
 }

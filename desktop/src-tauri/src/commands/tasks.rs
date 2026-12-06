@@ -34,7 +34,9 @@ impl From<RepositoryError> for TaskError {
         match error {
             RepositoryError::Validation(error) => error.into(),
             RepositoryError::TaskNotFound => Self::TaskNotFound,
-            RepositoryError::ProfileUnavailable => Self::ProfileUnavailable,
+            RepositoryError::ProfileUnavailable
+            | RepositoryError::ProfileConflict
+            | RepositoryError::AuthOriginMismatch => Self::ProfileUnavailable,
             RepositoryError::ProfileChanged => Self::ProfileChanged,
             RepositoryError::DatabaseUnavailable(error) => {
                 eprintln!("Local database unavailable: {error}");

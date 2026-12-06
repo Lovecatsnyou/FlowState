@@ -19,6 +19,8 @@ pub(crate) enum RepositoryError {
     TaskNotFound,
     ProfileUnavailable,
     ProfileChanged,
+    ProfileConflict,
+    AuthOriginMismatch,
     DatabaseUnavailable(DatabaseError),
     Storage(rusqlite::Error),
 }

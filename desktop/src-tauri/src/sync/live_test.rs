@@ -177,6 +177,37 @@ fn exchanges_between_devices_with_a_real_supabase_gateway() {
     isolated.sync().unwrap();
     assert_eq!(b.title(&local.id).as_deref(), Some("Офлайн до входа"));
     assert!(isolated.title(&local.id).is_none());
+    assert_eq!(
+        store::active(b.data.path(), None).unwrap().status.pending,
+        0,
+        "an incoming task must not be sent back"
+    );
+
+    a.set_title(&local.id, "Независимая правка названия");
+    with_active_repository(
+        b.data.path(),
+        TransactionBehavior::Immediate,
+        b.revision(),
+        |repository| {
+            repository.update(
+                Uuid::parse_str(&local.id).unwrap(),
+                serde_json::from_value(json!({"subject": "Independent edit"})).unwrap(),
+            )
+        },
+    )
+    .unwrap();
+    b.sync().unwrap();
+    a.sync().unwrap();
+    b.sync().unwrap();
+    for device in [&a, &b] {
+        let merged = device
+            .records()
+            .into_iter()
+            .find(|row| row.id == local.id)
+            .unwrap();
+        assert_eq!(merged.title, "Независимая правка названия");
+        assert_eq!(merged.subject, "Independent edit");
+    }
 
     b.set_title(&local.id, "Правка устройства B");
     b.sync().unwrap();
@@ -235,6 +266,18 @@ fn exchanges_between_devices_with_a_real_supabase_gateway() {
     b.sync().unwrap();
     assert!(b.title(&local.id).is_none());
 
+    if let Some(raw) = env::var_os("FLOWSTATE_SYNC_LIVE_FAULT_DIR") {
+        let marker = std::path::PathBuf::from(raw).join("drop-next-logout");
+        fs::write(&marker, "").unwrap();
+        let logout = b.auth.lock().unwrap().sign_out().unwrap();
+        assert!(!marker.exists());
+        let status = serde_json::to_value(logout).unwrap();
+        assert_eq!(status["remoteRevoked"], false);
+        assert!(profiles::context(b.data.path()).unwrap().saved.is_none());
+        assert!(b.records().is_empty());
+        b.account(&account_a, false);
+        b.sync().unwrap();
+    }
     let awaiting = create(a.data.path(), a.revision(), "Очередь во время выхода");
     if let Some(raw) = env::var_os("FLOWSTATE_SYNC_LIVE_FAULT_DIR") {
         let faults = std::path::PathBuf::from(raw);

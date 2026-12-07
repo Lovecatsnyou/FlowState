@@ -49,6 +49,9 @@ class Gateway(BaseHTTPRequestHandler):
         body = self.rfile.read(length) if length else None
         headers = {key: value for key, value in self.headers.items()
                    if key.lower() not in ("connection", "host", "accept-encoding")}
+        if path.path == "/auth/v1/logout" and consume("drop-next-logout"):
+            self.close_connection = True
+            return
         push = path.path.endswith("/flowstate_sync_push_v1")
         pull = path.path.endswith("/flowstate_sync_pull_v1")
         if push and consume("throttle-next-push"):

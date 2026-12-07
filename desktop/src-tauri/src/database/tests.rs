@@ -608,3 +608,145 @@ fn notification_migration_preserves_version_three_and_validates_profile_settings
         0
     );
 }
+
+const FULL_TASK_TITLE: &str = "Uncommitted task";
+
+#[test]
+fn full_database_rolls_back_task_outbox_and_notification_revision() {
+    use crate::{
+        domain::task::{CreateTaskInput, TaskPriority, TaskStatus},
+        repositories::tasks::{RepositoryError, TaskRepository},
+    };
+
+    let directory = tempdir().unwrap();
+    initialize(directory.path()).unwrap();
+    let mut database = connection::open(directory.path()).unwrap();
+    let profile = guest_id(&database);
+    add_task(&database, &profile, "Existing task");
+    database
+        .execute_batch(
+            "CREATE TABLE pressure (value BLOB);
+             CREATE TRIGGER outbox_pressure AFTER INSERT ON sync_outbox BEGIN
+                 INSERT INTO pressure VALUES (zeroblob(1048576));
+             END;",
+        )
+        .unwrap();
+    let pages = database
+        .pragma_query_value(None, "page_count", |row| row.get::<_, u32>(0))
+        .unwrap();
+    database
+        .pragma_update(None, "max_page_count", pages)
+        .unwrap();
+
+    let transaction = database.transaction().unwrap();
+    let failed = TaskRepository::for_profile(&transaction, profile).create(CreateTaskInput {
+        title: FULL_TASK_TITLE.into(),
+        subject: "QA".into(),
+        deadline: "2028-02-29".into(),
+        estimated_minutes: 60,
+        priority: TaskPriority::Medium,
+        status: TaskStatus::Pending,
+    });
+    let Err(RepositoryError::Storage(error)) = failed else {
+        panic!("outbox write should fail with a storage error");
+    };
+    assert_eq!(error.sqlite_error_code(), Some(ErrorCode::DiskFull));
+    drop(transaction);
+    drop(database);
+
+    assert_eq!(initialize(directory.path()).unwrap(), 4);
+    let database = connection::open(directory.path()).unwrap();
+    let preserved: (String, i64, i64) = database
+        .query_row(
+            "SELECT (SELECT group_concat(title) FROM tasks),
+                    (SELECT count(*) FROM sync_outbox),
+                    (SELECT revision FROM notification_inputs)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(preserved, ("Existing task".into(), 0, 1));
+    assert_integrity(&database);
+}
+
+#[test]
+fn database_recovers_after_a_process_exits_during_a_write() {
+    let directory = tempdir().unwrap();
+    initialize(directory.path()).unwrap();
+    let database = connection::open(directory.path()).unwrap();
+    let profile = guest_id(&database);
+    add_task(&database, &profile, "Existing task");
+    database
+        .execute_batch("CREATE TABLE pressure (value BLOB)")
+        .unwrap();
+    drop(database);
+
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "database::tests::abrupt_database_writer",
+            "--ignored",
+        ])
+        .env("FLOWSTATE_ABRUPT_TEST_DATABASE", directory.path())
+        .output()
+        .unwrap();
+    assert_eq!(child.status.code(), Some(42), "{child:?}");
+    assert!(
+        database_file(directory.path())
+            .with_extension("sqlite3-journal")
+            .is_file()
+    );
+
+    assert_eq!(initialize(directory.path()).unwrap(), 4);
+    let database = connection::open(directory.path()).unwrap();
+    let preserved: (String, i64, i64) = database
+        .query_row(
+            "SELECT (SELECT title FROM tasks WHERE id = ?1),
+                    (SELECT count(*) FROM pressure),
+                    (SELECT revision FROM notification_inputs)",
+            [TASK_ID],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(preserved, ("Existing task".into(), 0, 1));
+    assert_integrity(&database);
+}
+
+#[test]
+#[ignore = "subprocess fixture for the crash recovery test"]
+fn abrupt_database_writer() {
+    let Some(path) = std::env::var_os("FLOWSTATE_ABRUPT_TEST_DATABASE") else {
+        return;
+    };
+    let mut database = connection::open_existing(Path::new(&path)).unwrap();
+    database.pragma_update(None, "cache_size", 4).unwrap();
+    let transaction = database.transaction().unwrap();
+    transaction
+        .execute(
+            "UPDATE tasks SET title = ?1 WHERE id = ?2",
+            [FULL_TASK_TITLE, TASK_ID],
+        )
+        .unwrap();
+    // Force dirty pages to spill before abruptly exiting, bypassing Rust destructors.
+    transaction
+        .execute("INSERT INTO pressure VALUES (zeroblob(1048576))", [])
+        .unwrap();
+    std::process::exit(42);
+}
+
+fn assert_integrity(database: &Connection) {
+    assert_eq!(
+        database
+            .pragma_query_value(None, "integrity_check", |row| row.get::<_, String>(0))
+            .unwrap(),
+        "ok",
+    );
+    assert_eq!(
+        database
+            .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .unwrap(),
+        0,
+    );
+}

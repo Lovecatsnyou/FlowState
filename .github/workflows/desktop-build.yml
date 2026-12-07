@@ -21,6 +21,13 @@ on:
       - '.github/workflows/desktop-build.yml'
   workflow_dispatch:
     inputs:
+      cloud_mode:
+        description: Use the isolated test Supabase project or package for offline use
+        type: choice
+        options:
+          - offline
+          - test
+        default: offline
       use_cache:
         description: Restore and save dependency caches
         type: boolean
@@ -95,6 +102,9 @@ jobs:
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
+          FLOWSTATE_PACKAGED_CLOUD_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.cloud_mode == 'test' && 'test' || 'offline' }}
+          FLOWSTATE_TEST_SUPABASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.cloud_mode == 'test' && secrets.FLOWSTATE_TEST_SUPABASE_URL || '' }}
+          FLOWSTATE_TEST_SUPABASE_PUBLIC_KEY: ${{ github.event_name == 'workflow_dispatch' && inputs.cloud_mode == 'test' && secrets.FLOWSTATE_TEST_SUPABASE_PUBLIC_KEY || '' }}
         run: npm run tauri build -- --ci --no-bundle --target "$TARGET" -- --locked
 
       - name: Package Linux installers
@@ -131,7 +141,32 @@ jobs:
         working-directory: desktop
         env:
           TARGET: ${{ matrix.target }}
+          FLOWSTATE_PACKAGED_CLOUD_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.cloud_mode == 'test' && 'test' || 'offline' }}
         run: node scripts/collect-bundles.mjs
+
+      - name: Report Windows package signatures
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          PACKAGE_DIR: ${{ steps.artifact.outputs.path }}
+        run: |
+          Get-ChildItem -LiteralPath $env:PACKAGE_DIR -File |
+            Where-Object { $_.Extension -in '.msi', '.exe' } |
+            ForEach-Object {
+              $signature = Get-AuthenticodeSignature -LiteralPath $_.FullName
+              Write-Output "$($_.Name): $($signature.Status)"
+            }
+
+      - name: Verify the macOS app signature
+        if: runner.os == 'macOS'
+        working-directory: desktop
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          bundle_root="${CARGO_TARGET_DIR:-$PWD/src-tauri/target}/$TARGET/release/bundle/macos"
+          codesign --verify --deep --strict --verbose=2 "$bundle_root/FlowState.app"
+          codesign --display --verbose=4 "$bundle_root/FlowState.app"
 
       - name: Upload packages for internal testing
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

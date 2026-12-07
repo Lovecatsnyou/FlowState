@@ -1,6 +1,7 @@
 use tauri::Manager;
 
 mod auth;
+mod cloud_config;
 mod commands;
 mod database;
 mod domain;

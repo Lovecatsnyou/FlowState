@@ -28,3 +28,6 @@ impl From<RepositoryError> for Error {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

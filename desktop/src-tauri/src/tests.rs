@@ -490,3 +490,60 @@ fn sync_ipc_is_local_and_rejects_stale_profile_scopes() {
         assert!(invoke(&window, command, json!({"profileRevision":0}), true).is_err());
     }
 }
+
+#[test]
+fn notification_ipc_keeps_the_profile_and_delivery_capability_local() {
+    let dir = tempdir().unwrap();
+    let (_app, window) = test_window(Some(dir.path()));
+    let settings = invoke(
+        &window,
+        "get_notification_settings",
+        json!({"profileRevision":0}),
+        false,
+    )
+    .unwrap();
+    assert_eq!(settings["enabled"], false);
+    assert_eq!(settings["showTitles"], false);
+    assert_eq!(
+        invoke(
+            &window,
+            "get_notification_settings",
+            json!({"profileRevision":10}),
+            false
+        ),
+        Err(json!("profile_changed")),
+    );
+    let mut invalid = settings.clone();
+    invalid["dailyTime"] = json!("99:00");
+    assert_eq!(
+        invoke(
+            &window,
+            "save_notification_settings",
+            json!({"profileRevision":0, "input":invalid}),
+            false
+        ),
+        Err(json!("invalid_settings"))
+    );
+    for (command, args) in [
+        ("get_notification_settings", json!({"profileRevision":0})),
+        (
+            "save_notification_settings",
+            json!({"profileRevision":0,"input":settings}),
+        ),
+        ("get_notification_status", json!({"profileRevision":0})),
+        ("send_test_notification", json!({"profileRevision":0})),
+        (
+            "get_notification_inputs",
+            json!({"profileRevision":0,"known":null}),
+        ),
+        (
+            "update_notification_model",
+            json!({"model":{
+                "key":{"day":"2027-01-01","profileRevision":0,"inputsRevision":0},
+                "plan":{"sessions":0,"minutes":0,"hasUnallocated":false},"workload":null
+            }}),
+        ),
+    ] {
+        assert!(invoke(&window, command, args, true).is_err(), "{command}");
+    }
+}

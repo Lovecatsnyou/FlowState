@@ -6,6 +6,7 @@ import { todayKey } from '../../lib/task-calendar';
 import { useRouter } from 'next/navigation';
 import { createClient } from '../../lib/supabase/client';
 import { updateTaskStatus } from './actions';
+import { getTaskList, type TaskFilters } from './task-list';
 import TasksCalendar from './tasks-calendar';
 import { defaultEstimatedMinutes, estimatedTimeAfterTitleChange } from '../../lib/task-estimation';
 import {
@@ -29,22 +30,10 @@ const noControlStateRestore = { autoComplete: 'off' };
 
 type TaskView = 'list' | 'calendar';
 
-type TaskFilters = {
-  status: 'all' | TaskStatus;
-  priority: 'all' | Priority;
-  sort: 'deadline' | 'priority' | 'newest';
-};
-
 const defaultFilters: TaskFilters = {
   status: 'all',
   priority: 'all',
   sort: 'newest',
-};
-
-const priorityRank: Record<Priority, number> = {
-  Низкий: 1,
-  Средний: 2,
-  Высокий: 3,
 };
 
 type TaskFormValues = {
@@ -198,26 +187,7 @@ function TasksWorkspace({
   const [updatingTaskId, setUpdatingTaskId] = useState<string | null>(null);
   const [statusError, setStatusError] = useState('');
 
-  // Исходный массив уже упорядочен по created_at DESC; CRUD сохраняет этот порядок.
-  // filter создаёт новый массив, поэтому sort не изменяет состояние tasks.
-  const visibleTasks = tasks.filter((task) =>
-    (filters.status === 'all' || task.status === filters.status) &&
-    (filters.priority === 'all' || task.priority === filters.priority) &&
-    (!dateFilter || task.deadline === dateFilter)
-  );
-
-  if (filters.sort === 'deadline') {
-    visibleTasks.sort((a, b) => {
-      if (!a.deadline) return b.deadline ? 1 : 0;
-      if (!b.deadline) return -1;
-      return a.deadline.localeCompare(b.deadline);
-    });
-  } else if (filters.sort === 'priority') {
-    visibleTasks.sort((a, b) => priorityRank[b.priority] - priorityRank[a.priority]);
-  }
-
-  const activeTasks = visibleTasks.filter((task) => task.status !== 'completed');
-  const completedTasks = visibleTasks.filter((task) => task.status === 'completed');
+  const { visibleTasks, activeTasks, completedTasks } = getTaskList(tasks, filters, dateFilter);
   const isBusy = isSubmitting || deletingTaskId !== null || updatingTaskId !== null || readState !== 'server' || !!initialLoadError;
   const canEditTask = (id: string) => !isBusy && tasks.some(task => task.id === id);
 

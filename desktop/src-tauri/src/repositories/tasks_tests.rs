@@ -49,7 +49,7 @@ fn empty_list_and_persisted_tasks_with_unique_v4_ids() {
     assert_eq!(first.title, "Первое");
     assert_eq!(first.created_at, first.updated_at);
 
-    assert_eq!(database::initialize(path).unwrap(), 3);
+    assert_eq!(database::initialize(path).unwrap(), 4);
     let reopened =
         with_active_repository(path, TransactionBehavior::Deferred, 0, |repo| repo.get(id))
             .unwrap();

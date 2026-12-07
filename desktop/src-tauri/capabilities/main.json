@@ -27,6 +27,8 @@
     "allow-disable-sync",
     "allow-synchronize-now",
     "allow-list-sync-conflicts",
-    "allow-resolve-sync-conflict"
+    "allow-resolve-sync-conflict",
+    "allow-get-notification-settings",
+    "allow-save-notification-settings"
   ]
 }

@@ -101,7 +101,7 @@ fn database_status_returns_ready_after_real_initialization() {
         Ok(json!({
             "storage": "sqlite",
             "state": "ready",
-            "schemaVersion": 3,
+            "schemaVersion": 4,
         }))
     );
     assert!(directory.path().join("storage/flowstate.sqlite3").is_file());
@@ -128,14 +128,14 @@ fn database_status_reports_an_incompatible_schema_version() {
     database::initialize(directory.path()).unwrap();
     let database =
         rusqlite::Connection::open(directory.path().join("storage/flowstate.sqlite3")).unwrap();
-    database.pragma_update(None, "user_version", 4).unwrap();
+    database.pragma_update(None, "user_version", 5).unwrap();
     drop(database);
     assert_eq!(
         request("get_database_status", Some(directory.path()), false),
         Ok(json!({
             "storage": "sqlite",
             "state": "error",
-            "schemaVersion": 4,
+            "schemaVersion": 5,
             "error": "incompatible_schema",
         }))
     );
@@ -285,7 +285,7 @@ fn task_ipc_reports_database_and_profile_errors_without_details() {
         Err(json!({"code":"profile_unavailable"})),
     );
     let connection = database::open_existing(path).unwrap();
-    connection.pragma_update(None, "user_version", 4).unwrap();
+    connection.pragma_update(None, "user_version", 5).unwrap();
     assert_eq!(
         invoke(&ambiguous, "list_tasks", json!({}), false),
         Err(json!({"code":"database_unavailable"})),

@@ -4,6 +4,7 @@ mod auth;
 mod commands;
 mod database;
 mod domain;
+mod notifications;
 mod repositories;
 mod sync;
 
@@ -31,6 +32,8 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         commands::sync::synchronize_now,
         commands::sync::list_sync_conflicts,
         commands::sync::resolve_sync_conflict,
+        commands::notifications::get_notification_settings,
+        commands::notifications::save_notification_settings,
     ])
 }
 

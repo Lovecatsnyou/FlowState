@@ -40,8 +40,19 @@ pub(crate) struct Delivery {
     #[cfg(target_os = "linux")]
     bus: Mutex<Option<zbus::Connection>>,
     #[cfg(target_os = "linux")]
-    recent: Mutex<Vec<(i64, u32)>>,
+    recent: Mutex<Vec<Delivered>>,
 }
+
+#[cfg(target_os = "linux")]
+struct Delivered {
+    revision: i64,
+    id: u32,
+    service: String,
+    client: String,
+}
+
+#[cfg(target_os = "linux")]
+const LINUX_SERVICE: &str = "org.freedesktop.Notifications";
 
 impl Delivery {
     pub(crate) fn status<R: Runtime>(&self, app: &AppHandle<R>) -> Status {
@@ -49,7 +60,7 @@ impl Delivery {
         {
             let _ = app;
             self.on_linux_bus(|connection| async move {
-                let proxy = linux_proxy(&connection).await?;
+                let proxy = linux_proxy(&connection, LINUX_SERVICE).await?;
                 proxy
                     .call::<_, _, (String, String, String, String)>("GetServerInformation", &())
                     .await
@@ -84,9 +95,15 @@ impl Delivery {
                 .replace('&', "&amp;")
                 .replace('<', "&lt;")
                 .replace('>', "&gt;");
-            let id = self.on_linux_bus(move |connection| async move {
-                let proxy = linux_proxy(&connection).await?;
-                proxy
+            let (id, service, client) = self.on_linux_bus(move |connection| async move {
+                let service = zbus::fdo::DBusProxy::new(&connection)
+                    .await?
+                    .get_name_owner(zbus::names::BusName::try_from(LINUX_SERVICE)?)
+                    .await?
+                    .to_string();
+                let client = connection.unique_name().map(ToString::to_string);
+                let proxy = linux_proxy(&connection, &service).await?;
+                let id = proxy
                     .call::<_, _, u32>(
                         "Notify",
                         &(
@@ -100,15 +117,21 @@ impl Delivery {
                             -1_i32,
                         ),
                     )
-                    .await
+                    .await?;
+                Ok((id, service, client))
             })?;
-            if let Some(revision) = profile_revision
+            if let (Some(revision), Some(client)) = (profile_revision, client)
                 && let Ok(mut recent) = self.recent.lock()
             {
                 if recent.len() >= 16 {
                     recent.remove(0);
                 }
-                recent.push((revision, id));
+                recent.push(Delivered {
+                    revision,
+                    id,
+                    service,
+                    client,
+                });
             }
         }
         #[cfg(not(target_os = "linux"))]
@@ -132,7 +155,7 @@ impl Delivery {
             let close = if let Ok(mut recent) = self.recent.lock() {
                 let (keep, close): (Vec<_>, Vec<_>) = std::mem::take(&mut *recent)
                     .into_iter()
-                    .partition(|(owner, _)| *owner == revision);
+                    .partition(|message| message.revision == revision);
                 *recent = keep;
                 close
             } else {
@@ -140,9 +163,20 @@ impl Delivery {
             };
             if !close.is_empty() {
                 let _ = self.on_linux_bus(move |connection| async move {
-                    let proxy = linux_proxy(&connection).await?;
-                    for (_, id) in close {
-                        let _ = proxy.call::<_, _, ()>("CloseNotification", &(id,)).await;
+                    let Some(client) = connection.unique_name() else {
+                        return Ok(());
+                    };
+                    for message in close
+                        .into_iter()
+                        .filter(|message| message.client == client.as_str())
+                    {
+                        // A restarted daemon may have reused numeric IDs. Address the service
+                        // instance that accepted this message on the original connection.
+                        if let Ok(proxy) = linux_proxy(&connection, &message.service).await {
+                            let _ = proxy
+                                .call::<_, _, ()>("CloseNotification", &(message.id,))
+                                .await;
+                        }
                     }
                     Ok(())
                 });
@@ -197,10 +231,13 @@ impl Delivery {
 }
 
 #[cfg(target_os = "linux")]
-async fn linux_proxy(connection: &zbus::Connection) -> zbus::Result<zbus::Proxy<'_>> {
+async fn linux_proxy<'a>(
+    connection: &'a zbus::Connection,
+    service: &'a str,
+) -> zbus::Result<zbus::Proxy<'a>> {
     zbus::Proxy::new(
         connection,
-        "org.freedesktop.Notifications",
+        service,
         "/org/freedesktop/Notifications",
         "org.freedesktop.Notifications",
     )

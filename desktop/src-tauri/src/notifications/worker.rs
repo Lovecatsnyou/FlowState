@@ -53,7 +53,11 @@ impl Worker {
     }
 
     fn tick<R: Runtime>(&self, path: &Path, app: &AppHandle<R>, delivery: &Delivery) {
-        if !reminders::configured(path).unwrap_or(false) || !delivery.status(app).ready() {
+        let Ok((revision, enabled)) = reminders::configuration(path) else {
+            return;
+        };
+        delivery.observe_profile(revision);
+        if !enabled || !delivery.status(app).ready() {
             return;
         }
         let Some(time) = Moment::now() else {
@@ -68,7 +72,12 @@ impl Worker {
                 return;
             };
             let result = batch.handoff(path, now, message, || {
-                delivery.send(app, message.title, &message.body)
+                delivery.send(
+                    app,
+                    message.title,
+                    &message.body,
+                    Some(batch.profile_revision()),
+                )
             });
             if result.is_err() {
                 break;

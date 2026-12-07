@@ -26,6 +26,10 @@ pub(super) struct Batch {
 }
 
 impl Batch {
+    pub(super) fn profile_revision(&self) -> i64 {
+        self.key.profile_revision
+    }
+
     pub(super) fn handoff(
         &self,
         path: &Path,
@@ -55,9 +59,13 @@ impl Batch {
     }
 }
 
-pub(super) fn configured(path: &Path) -> Result<bool, RepositoryError> {
+pub(super) fn configuration(path: &Path) -> Result<(i64, bool), RepositoryError> {
     profiles::transaction(path, TransactionBehavior::Deferred, |db| {
-        Ok(settings::read(db, &profiles::read(db)?.active_id)?.enabled)
+        let profile = profiles::read(db)?;
+        Ok((
+            profile.revision,
+            settings::read(db, &profile.active_id)?.enabled,
+        ))
     })
 }
 

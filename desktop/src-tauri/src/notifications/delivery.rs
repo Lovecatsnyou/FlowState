@@ -39,6 +39,8 @@ pub(crate) struct Delivery {
     test_at: Mutex<Option<Instant>>,
     #[cfg(target_os = "linux")]
     bus: Mutex<Option<zbus::Connection>>,
+    #[cfg(target_os = "linux")]
+    recent: Mutex<Vec<(i64, u32)>>,
 }
 
 impl Delivery {
@@ -73,6 +75,7 @@ impl Delivery {
         app: &AppHandle<R>,
         title: &str,
         body: &str,
+        profile_revision: Option<i64>,
     ) -> Result<(), Error> {
         #[cfg(target_os = "linux")]
         {
@@ -81,7 +84,7 @@ impl Delivery {
                 .replace('&', "&amp;")
                 .replace('<', "&lt;")
                 .replace('>', "&gt;");
-            self.on_linux_bus(move |connection| async move {
+            let id = self.on_linux_bus(move |connection| async move {
                 let proxy = linux_proxy(&connection).await?;
                 proxy
                     .call::<_, _, u32>(
@@ -99,15 +102,52 @@ impl Delivery {
                     )
                     .await
             })?;
+            if let Some(revision) = profile_revision
+                && let Ok(mut recent) = self.recent.lock()
+            {
+                if recent.len() >= 16 {
+                    recent.remove(0);
+                }
+                recent.push((revision, id));
+            }
         }
         #[cfg(not(target_os = "linux"))]
-        app.notification()
-            .builder()
-            .title(title)
-            .body(body)
-            .show()
-            .map_err(|_| Error::Unavailable)?;
+        {
+            let _ = profile_revision;
+            app.notification()
+                .builder()
+                .title(title)
+                .body(body)
+                .show()
+                .map_err(|_| Error::Unavailable)?;
+        }
         Ok(())
+    }
+
+    pub(super) fn observe_profile(&self, revision: i64) {
+        #[cfg(not(target_os = "linux"))]
+        let _ = revision;
+        #[cfg(target_os = "linux")]
+        {
+            let close = if let Ok(mut recent) = self.recent.lock() {
+                let (keep, close): (Vec<_>, Vec<_>) = std::mem::take(&mut *recent)
+                    .into_iter()
+                    .partition(|(owner, _)| *owner == revision);
+                *recent = keep;
+                close
+            } else {
+                return;
+            };
+            if !close.is_empty() {
+                let _ = self.on_linux_bus(move |connection| async move {
+                    let proxy = linux_proxy(&connection).await?;
+                    for (_, id) in close {
+                        let _ = proxy.call::<_, _, ()>("CloseNotification", &(id,)).await;
+                    }
+                    Ok(())
+                });
+            }
+        }
     }
 
     pub(crate) fn test<R: Runtime>(&self, app: &AppHandle<R>) -> Result<(), Error> {
@@ -119,7 +159,7 @@ impl Delivery {
         if !self.status(app).ready() {
             return Err(Error::Unavailable);
         }
-        self.send(app, "FlowState", "Тестовое уведомление")
+        self.send(app, "FlowState", "Тестовое уведомление", None)
     }
 
     #[cfg(target_os = "linux")]

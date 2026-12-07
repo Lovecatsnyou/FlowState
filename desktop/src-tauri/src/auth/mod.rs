@@ -151,8 +151,8 @@ fn packaged_configuration() -> PackagedCloud {
     match env!("FLOWSTATE_COMPILED_CLOUD_MODE") {
         "offline" => PackagedCloud::Offline,
         "test" => PackagedCloud::Test {
-            url: option_env!("FLOWSTATE_COMPILED_SUPABASE_URL").expect("validated test URL"),
-            key: option_env!("FLOWSTATE_COMPILED_SUPABASE_KEY").expect("validated test key"),
+            url: env!("FLOWSTATE_COMPILED_SUPABASE_URL"),
+            key: env!("FLOWSTATE_COMPILED_SUPABASE_KEY"),
         },
         _ => PackagedCloud::Developer,
     }

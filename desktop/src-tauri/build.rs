@@ -11,23 +11,25 @@ fn configure_cloud() {
     for name in [MODE, URL, KEY] {
         println!("cargo:rerun-if-env-changed={name}");
     }
-    let mode = env::var(MODE).unwrap_or_else(|_| "developer".into());
-    match mode.as_str() {
-        "developer" | "offline" => {}
+    let mode = match env::var(MODE) {
+        Ok(mode) => mode,
+        Err(env::VarError::NotPresent) => "developer".into(),
+        Err(_) => panic!("invalid FLOWSTATE_PACKAGED_CLOUD_MODE"),
+    };
+    let (url, key) = match mode.as_str() {
+        "developer" | "offline" => (String::new(), String::new()),
         "test" => {
             let url = env::var(URL).expect("test packaging requires FLOWSTATE_TEST_SUPABASE_URL");
             let key =
                 env::var(KEY).expect("test packaging requires FLOWSTATE_TEST_SUPABASE_PUBLIC_KEY");
             let origin = cloud_config::public_project(&url, &key)
                 .expect("test packaging requires an HTTPS origin and a publishable or anon key");
-            println!("cargo:rustc-env=FLOWSTATE_COMPILED_SUPABASE_URL={origin}");
-            println!(
-                "cargo:rustc-env=FLOWSTATE_COMPILED_SUPABASE_KEY={}",
-                key.trim()
-            );
+            (origin.to_string(), key.trim().to_owned())
         }
         _ => panic!("unsupported FLOWSTATE_PACKAGED_CLOUD_MODE"),
-    }
+    };
+    println!("cargo:rustc-env=FLOWSTATE_COMPILED_SUPABASE_URL={url}");
+    println!("cargo:rustc-env=FLOWSTATE_COMPILED_SUPABASE_KEY={key}");
     println!("cargo:rustc-env=FLOWSTATE_COMPILED_CLOUD_MODE={mode}");
 }
 

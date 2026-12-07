@@ -1,13 +1,15 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
 import { DeleteTaskDialog } from "../components/tasks/DeleteTaskDialog";
 import { TaskFilters } from "../components/tasks/TaskFilters";
 import { TaskForm } from "../components/tasks/TaskForm";
 import { TaskList } from "../components/tasks/TaskList";
 import { TaskSummary } from "../components/tasks/TaskSummary";
-import { defaultTaskFilters, selectTasks } from "../domain/task-filters";
+import { defaultTaskFilters, selectTasks, type TaskFilters as Filters } from "../domain/task-filters";
 import type { CreateTaskInput, Task, UpdateTaskInput } from "../domain/task";
 import type { TasksController } from "../hooks/useTasks";
+
+const tasksPerPage = 40;
 
 type TaskModal =
   | { kind: "create"; trigger: HTMLElement }
@@ -16,10 +18,19 @@ type TaskModal =
 export function TasksPage({ controller }: { controller: TasksController }) {
   const { tasks, loading, saving, error, reload, add, change, remove } = controller;
   const [filters, setFilters] = useState(defaultTaskFilters);
-  const visibleTasks = tasks ? selectTasks(tasks, filters) : [];
+  const visibleTasks = useMemo(() => tasks ? selectTasks(tasks, filters) : [], [tasks, filters]);
+  const [offset, setOffset] = useState(0);
+  const lastOffset = Math.max(0, Math.ceil(visibleTasks.length / tasksPerPage) - 1) * tasksPerPage;
+  const start = Math.min(offset, lastOffset);
+  const page = visibleTasks.slice(start, start + tasksPerPage);
   const [modal, setModal] = useState<TaskModal | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
+
+  function updateFilters(value: Filters) {
+    setFilters(value);
+    setOffset(0);
+  }
 
   function openModal(next: TaskModal) {
     setActionError(null);
@@ -33,7 +44,7 @@ export function TasksPage({ controller }: { controller: TasksController }) {
 
   async function create(input: CreateTaskInput) {
     const result = await add(input);
-    if (result.ok) setFilters((current) => ({ ...defaultTaskFilters, sort: current.sort }));
+    if (result.ok) updateFilters({ ...defaultTaskFilters, sort: filters.sort });
     return result;
   }
 
@@ -60,7 +71,7 @@ export function TasksPage({ controller }: { controller: TasksController }) {
       </header>
 
       <TaskSummary tasks={error ? null : tasks} />
-      {tasks && tasks.length > 0 && !error && <TaskFilters value={filters} onChange={setFilters} />}
+      {tasks && tasks.length > 0 && !error && <TaskFilters value={filters} onChange={updateFilters} />}
       {actionError && <p className="inline-error" role="alert">{actionError}</p>}
       {error ? (
         <div className="task-panel task-message" role="alert">
@@ -81,13 +92,26 @@ export function TasksPage({ controller }: { controller: TasksController }) {
           <span className="task-message__icon"><Icon name="search" /></span>
           <h2>Задачи не найдены</h2>
           <button type="button" className="button"
-            onClick={() => setFilters({ ...defaultTaskFilters, sort: filters.sort })}>Сбросить фильтры</button>
+            onClick={() => updateFilters({ ...defaultTaskFilters, sort: filters.sort })}>Сбросить фильтры</button>
         </div>
       ) : (
-        <TaskList tasks={visibleTasks} disabled={saving}
-          onEdit={(task, trigger) => openModal({ kind: "edit", task, trigger })}
-          onDelete={(task, trigger) => openModal({ kind: "delete", task, trigger })}
-          onChange={(task, input) => void saveInline(task, input)} />
+        <>
+          {visibleTasks.length > tasksPerPage && (
+            <nav className="study-controls" aria-label="Страницы списка задач">
+              <button type="button" className="button" disabled={start === 0}
+                onClick={() => setOffset(start - tasksPerPage)}>Предыдущая</button>
+              <span aria-live="polite">
+                {start + 1}–{Math.min(start + tasksPerPage, visibleTasks.length)} из {visibleTasks.length}
+              </span>
+              <button type="button" className="button" disabled={start === lastOffset}
+                onClick={() => setOffset(start + tasksPerPage)}>Следующая</button>
+            </nav>
+          )}
+          <TaskList tasks={page} disabled={saving}
+            onEdit={(task, trigger) => openModal({ kind: "edit", task, trigger })}
+            onDelete={(task, trigger) => openModal({ kind: "delete", task, trigger })}
+            onChange={(task, input) => void saveInline(task, input)} />
+        </>
       )}
       {loading && tasks !== null && <span className="sr-only" role="status">Обновление списка…</span>}
       {modal && (modal.kind === "delete" ? (

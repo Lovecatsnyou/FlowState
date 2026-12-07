@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { DatabaseConnection } from "../DatabaseIndicator";
 import { PlanningPage } from "../planning/PlanningPage";
 import { PlanningPreview } from "../planning/PlanningPreview";
+import { useNotificationModel } from "../../hooks/useNotificationModel";
 import { useLocalDate } from "../../hooks/useLocalDate";
 import { usePlanning } from "../../hooks/usePlanning";
 import { DashboardPage } from "../../pages/DashboardPage";
@@ -22,8 +23,11 @@ export function AppShell() {
   const auth = useAuth();
   const today = useLocalDate();
   const [database, setDatabase] = useState<DatabaseConnection>("loading");
+  const [notificationVersion, setNotificationVersion] = useState(0);
   const ready = !auth.switching && !auth.loading && !auth.profileOutdated;
   const sync = useSync(auth.profileRevision, auth.reportProfileChange, section === "account", ready);
+  useNotificationModel(auth.profileRevision, today, ready, notificationVersion,
+    sync.status?.dataRevision, auth.reportProfileChange);
 
   useEffect(() => {
     let active = true;
@@ -46,19 +50,21 @@ export function AppShell() {
         </section>}
         {ready && section !== "about" && <ProfileWorkspace
           key={auth.profileRevision} revision={auth.profileRevision} cloudRevision={sync.status?.dataRevision}
-          today={today} section={section} navigate={setSection} onProfileChange={auth.reportProfileChange} />}
+          today={today} section={section} navigate={setSection} onProfileChange={auth.reportProfileChange}
+          onNotificationSaved={() => setNotificationVersion((version) => version + 1)} />}
       </main>
     </div>
   );
 }
 
-function ProfileWorkspace({ revision, today, section, navigate, onProfileChange, cloudRevision }: {
+function ProfileWorkspace({ revision, today, section, navigate, onProfileChange, cloudRevision, onNotificationSaved }: {
   revision: number;
   cloudRevision: number | undefined;
   today: ReturnType<typeof useLocalDate>;
   section: Section;
   navigate: (section: Section) => void;
   onProfileChange: (revision: number) => void;
+  onNotificationSaved: () => void;
 }) {
   const tasks = useTasks(revision, onProfileChange);
   const study = useStudyPreferences(revision, onProfileChange);
@@ -80,7 +86,8 @@ function ProfileWorkspace({ revision, today, section, navigate, onProfileChange,
       {(view) => <DashboardPage view={view} navigate={navigate} />}
     </PlanningPage>}
     {section === "tasks" && <TasksPage controller={tasks} />}
-    {section === "settings" && <StudyPage study={study} reload={planning.reload} />}
+    {section === "settings" && <StudyPage study={study} reload={planning.reload} revision={revision}
+      onProfileChange={onProfileChange} onNotificationSaved={onNotificationSaved} />}
     {section === "planner" && <PlanningPage title="Планировщик" data={planning}>
       {(view) => <PlanningPreview view={view} />}
     </PlanningPage>}

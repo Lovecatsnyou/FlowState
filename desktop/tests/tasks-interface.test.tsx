@@ -79,6 +79,10 @@ beforeEach(() => {
       case "update_task": return update();
       case "delete_task": return remove();
       case "get_study_preferences": return loadPreferences();
+      case "get_notification_settings": return { enabled: false, deadlines: true, leadDays: 1,
+        overdue: true, dailyPlan: true, dailyTime: "09:00", workload: true, showTitles: false };
+      case "get_notification_status": return "available";
+      case "get_notification_inputs": return null;
       case "save_study_preferences": return savePreferences(args?.input as StudyPreferences);
       default: throw new Error("Unexpected command: " + command);
     }

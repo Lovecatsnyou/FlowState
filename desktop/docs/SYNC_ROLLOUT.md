@@ -16,3 +16,37 @@
 - Остановить сбор истории отдельной миграцией, которая удаляет триггеры после проверки веб-операций и остановки обмена. При возврате синхронизации потребуется согласованный Backfill и восстановление курсоров. Неподтверждённые операции должны пережить переход.
 
 Восстановление всей production-базы из резервной копии требует отдельного решения из-за новых веб-записей после точки восстановления.
+
+## Метаданные для сверки production
+
+Владелец выполняет проверку с доступом на чтение из защищённой рабочей среды. Передавайте снимок по закрытому каналу. Избегайте вывода URL подключения, строк из `auth.users`, токенов, хешей паролей и содержимого задач или доступности.
+
+1. Получите схему двух таблиц с помощью `pg_dump --schema-only --no-owner --table=public.tasks --table=public.study_preferences --file=flowstate-public-schema.sql`. Используйте заранее настроенный libpq service или ввод пароля средствами клиента. Сохраните сведения об ограничениях, индексах, триггерах, правах и RLS. Отдельно запишите схемы используемых функций триггеров с проверкой на чувствительные значения.
+2. Выполните в транзакции `BEGIN READ ONLY` проверки ниже. Для `public.tasks` нужны UUID `id` и `user_id`, текстовые поля, календарный `date`, целочисленная оценка, `created_at` с часовым поясом и серверным значением по умолчанию. Для доступности нужны владелец, семь дневных лимитов и уникальность владельца. Сверьте фактическую схему с [SYNC_PROTOCOL.md](SYNC_PROTOCOL.md). Проверьте владельцев и каскад при удалении Auth-пользователя.
+3. При согласовании отдельно получите *агрегаты без идентификаторов*: общее число строк задач и доступности, число `NULL` в дедлайнах и оценках, число оценок вне допустимого диапазона, неизвестных статусов и приоритетов, превышений длины полей, повторов владельца доступности и строки без владельца. Подтвердите время замеров, версию Postgres и роли, через которые веб-версия меняет записи.
+
+```sql
+BEGIN READ ONLY;
+SELECT current_setting('server_version');
+SELECT c.oid::regclass, pg_get_userbyid(c.relowner), c.relrowsecurity, c.relforcerowsecurity
+FROM pg_class c
+WHERE c.oid IN ('public.tasks'::regclass, 'public.study_preferences'::regclass);
+SELECT tablename, policyname, permissive, roles, cmd, qual, with_check
+FROM pg_policies
+WHERE schemaname = 'public' AND tablename IN ('tasks', 'study_preferences');
+SELECT table_name, grantee, privilege_type
+FROM information_schema.table_privileges
+WHERE table_schema = 'public' AND table_name IN ('tasks', 'study_preferences');
+SELECT table_name, column_name, grantee, privilege_type
+FROM information_schema.column_privileges
+WHERE table_schema = 'public' AND table_name IN ('tasks', 'study_preferences');
+SELECT conrelid::regclass, conname, pg_get_constraintdef(oid)
+FROM pg_constraint
+WHERE conrelid IN ('public.tasks'::regclass, 'public.study_preferences'::regclass);
+SELECT to_regprocedure('auth.uid()'), to_regnamespace('flowstate_sync'),
+       to_regprocedure('public.flowstate_sync_push_v1(jsonb)'),
+       to_regprocedure('public.flowstate_sync_pull_v1(integer,bigint,integer)');
+COMMIT;
+```
+
+FLOW-37 подтвердила Backfill, сохранение политики владельца, взаимный обмен по REST, порядок конкурирующих транзакций, отсутствие осиротевших задач после удаления аккаунта и отзыв RPC на *модели схемы*. Размер, задержки и совместимость production остаются неподтверждёнными. Перед отдельным решением о внедрении замерьте `pg_total_relation_size` журнала, квитанций и курсоров, время Backfill и распределение задержек записи в восстановленной копии. Повторите CRUD через действующий веб-интерфейс и уберите разрешение на RPC после моделирования пилота.

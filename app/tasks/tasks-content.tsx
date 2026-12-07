@@ -2,7 +2,7 @@
 
 import { startTransition, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { StudyPreferences } from '../../lib/study-preferences';
-import { todayKey } from '../../lib/task-calendar';
+import { formatTaskListDeadline, todayKey } from '../../lib/task-calendar';
 import { useRouter } from 'next/navigation';
 import { createClient } from '../../lib/supabase/client';
 import { updateTaskStatus } from './actions';
@@ -57,23 +57,6 @@ const initialFormValues: TaskFormValues = {
 
 const fieldStyles =
   'mt-2 block w-full rounded-lg border border-[#dfe3e6] bg-white px-3 py-2.5 text-sm text-[#212529] shadow-sm outline-none transition placeholder:text-[#adb5bd] focus:border-[#469092] focus:ring-2 focus:ring-[#469092]/20';
-
-function formatDeadline(value: string) {
-  if (!value) {
-    return 'Не указан';
-  }
-
-  const [year, month, day] = value.split('-').map(Number);
-
-  if (!year || !month || !day) {
-    return value;
-  }
-
-  return new Intl.DateTimeFormat('ru-RU', {
-    day: 'numeric',
-    month: 'long',
-  }).format(new Date(year, month - 1, day));
-}
 
 function mapTask(task: TaskRow): Task {
   return {
@@ -766,7 +749,7 @@ function TasksWorkspace({
                             </p>
 
                             <p className="mt-1 text-sm font-medium text-[#495057]">
-                              {formatDeadline(task.deadline)}
+                              {formatTaskListDeadline(task.deadline)}
                             </p>
                           </div>
 

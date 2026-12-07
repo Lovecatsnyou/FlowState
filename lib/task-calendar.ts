@@ -53,9 +53,37 @@ export function getCalendarDays({ year, month }: CalendarMonth) {
   });
 }
 
+const deadlineDateOptions = { day: 'numeric', month: 'long' } as const;
+
+function formatRussianDate(date: Date, options: Intl.DateTimeFormatOptions) {
+  return new Intl.DateTimeFormat('ru-RU', options).format(date);
+}
+
+export function formatTaskListDeadline(value: string) {
+  if (!value) {
+    return 'Не указан';
+  }
+
+  const [year, month, day] = value.split('-').map(Number);
+
+  if (!year || !month || !day) {
+    return value;
+  }
+
+  return formatRussianDate(new Date(year, month - 1, day), deadlineDateOptions);
+}
+
+export function formatDashboardDeadline(value: string) {
+  return formatRussianDate(new Date(value), {
+    ...deadlineDateOptions,
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
 export function formatCalendarDate(value: string, options: Intl.DateTimeFormatOptions) {
   const date = parseDeadline(value);
   return date
-    ? new Intl.DateTimeFormat('ru-RU', { ...options, timeZone: 'UTC' }).format(date)
+    ? formatRussianDate(date, { ...options, timeZone: 'UTC' })
     : value;
 }

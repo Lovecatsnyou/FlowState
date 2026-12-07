@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import Sidebar from '../components/sidebar';
 import { createClient } from '../../lib/supabase/server';
-import { addCalendarDays, todayKey } from '../../lib/task-calendar';
+import { addCalendarDays, formatDashboardDeadline, todayKey } from '../../lib/task-calendar';
 import type { WorkloadTask } from '../../lib/workload';
 import WorkloadPanel from './workload-panel';
 import PlanPanel from './plan-panel';
@@ -55,15 +55,6 @@ type UpcomingTask = {
 
 const cardStyles =
   'rounded-xl border border-[#e9ecef] bg-white p-6 shadow-[0_4px_6px_rgba(0,0,0,0.02),0_1px_3px_rgba(0,0,0,0.08)]';
-
-function formatDeadline(value: string) {
-  return new Intl.DateTimeFormat('ru-RU', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }).format(new Date(value));
-}
 
 export default async function DashboardPage() {
   const supabase = await createClient();
@@ -200,7 +191,7 @@ export default async function DashboardPage() {
                 <>
                   <p className="mt-3 text-2xl font-bold text-[#256569]">
                     <time dateTime={nearestTask.deadline}>
-                      {formatDeadline(nearestTask.deadline)}
+                      {formatDashboardDeadline(nearestTask.deadline)}
                     </time>
                   </p>
                   <p className="mt-2 break-words text-sm text-[#6c757d]">
@@ -256,7 +247,7 @@ export default async function DashboardPage() {
                       <div>
                         <dt className="text-xs font-medium uppercase tracking-wide text-[#adb5bd]">Дедлайн</dt>
                         <dd className="mt-1 text-sm font-medium text-[#495057]">
-                          <time dateTime={task.deadline}>{formatDeadline(task.deadline)}</time>
+                          <time dateTime={task.deadline}>{formatDashboardDeadline(task.deadline)}</time>
                         </dd>
                       </div>
                       <div>

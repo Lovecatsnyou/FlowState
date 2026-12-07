@@ -6,6 +6,7 @@ import { todayKey } from '../../lib/task-calendar';
 import { useRouter } from 'next/navigation';
 import { createClient } from '../../lib/supabase/client';
 import { updateTaskStatus } from './actions';
+import { validateTaskForm, type TaskFormValues } from './task-form-validation';
 import { getTaskList, type TaskFilters } from './task-list';
 import TasksCalendar from './tasks-calendar';
 import { defaultEstimatedMinutes, estimatedTimeAfterTitleChange } from '../../lib/task-estimation';
@@ -34,14 +35,6 @@ const defaultFilters: TaskFilters = {
   status: 'all',
   priority: 'all',
   sort: 'newest',
-};
-
-type TaskFormValues = {
-  title: string;
-  subject: string;
-  deadline: string;
-  estimatedTime: string;
-  priority: Priority;
 };
 
 type TasksContentProps = {
@@ -225,27 +218,12 @@ function TasksWorkspace({
 
     setSubmitError('');
 
-    const estimatedMinutes = Number(formValues.estimatedTime);
-    const title = formValues.title.trim();
-    const subject = formValues.subject.trim();
-
-    if (!title || !subject) {
-      setSubmitError('Заполните название задачи и предмет.');
+    const validation = validateTaskForm(formValues);
+    if (validation.ok === false) {
+      setSubmitError(validation.error);
       return;
     }
-
-    if (!formValues.deadline) {
-      setSubmitError('Укажите дедлайн.');
-      return;
-    }
-
-    if (
-      !Number.isFinite(estimatedMinutes) ||
-      estimatedMinutes <= 0
-    ) {
-      setSubmitError('Укажите корректное время выполнения.');
-      return;
-    }
+    const { title, subject, estimatedMinutes } = validation;
 
     setIsSubmitting(true);
     try {

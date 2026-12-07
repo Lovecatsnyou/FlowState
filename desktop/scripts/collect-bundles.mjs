@@ -13,6 +13,8 @@ const { identifier } = JSON.parse(
   await readFile(new URL('src-tauri/tauri.conf.json', workspace), 'utf8'),
 );
 const { TARGET, GITHUB_SHA, RUNNER_TEMP, GITHUB_OUTPUT, CARGO_TARGET_DIR } = process.env;
+const cloudMode = process.env.FLOWSTATE_PACKAGED_CLOUD_MODE ?? 'developer';
+if (!['offline', 'test', 'developer'].includes(cloudMode)) throw new Error('Unsupported cloud mode');
 const platforms = {
   'x86_64-unknown-linux-gnu': {
     os: 'linux',
@@ -91,6 +93,7 @@ await writeFile(resolve(output, 'BUILD_INFO.json'), `${JSON.stringify({
   arch,
   target: TARGET,
   commit: GITHUB_SHA,
+  cloudMode,
   packages,
 }, null, 2)}\n`);
 await appendFile(GITHUB_OUTPUT, `name=${name}\npath=${output}\n`);

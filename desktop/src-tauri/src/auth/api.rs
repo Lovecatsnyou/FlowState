@@ -3,7 +3,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use reqwest::{
     Url,
     blocking::{Client, RequestBuilder},
@@ -15,7 +14,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::AuthError;
-use crate::sync::Endpoint;
+use crate::{cloud_config::public_project, sync::Endpoint};
 
 pub(super) struct Credentials {
     pub(super) email: String,
@@ -64,19 +63,8 @@ impl Supabase {
         key: &str,
         root: Option<reqwest::Certificate>,
     ) -> Result<Self, AuthError> {
-        let origin = Url::parse(url.trim()).map_err(|_| AuthError::Configuration)?;
+        let origin = public_project(url, key).ok_or(AuthError::Configuration)?;
         let key = key.trim();
-        if origin.scheme() != "https"
-            || origin.host_str().is_none()
-            || !origin.username().is_empty()
-            || origin.password().is_some()
-            || origin.path() != "/"
-            || origin.query().is_some()
-            || origin.fragment().is_some()
-            || !public_key(key)
-        {
-            return Err(AuthError::Configuration);
-        }
         let mut key = HeaderValue::from_str(key).map_err(|_| AuthError::Configuration)?;
         key.set_sensitive(true);
         let mut builder = Client::builder()
@@ -157,24 +145,6 @@ impl Supabase {
     fn url(&self, path: &str) -> Url {
         self.origin.join(path).expect("fixed Auth API path")
     }
-}
-
-fn public_key(value: &str) -> bool {
-    if value.starts_with("sb_publishable_") {
-        return value.len() > "sb_publishable_".len()
-            && value
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'));
-    }
-    let parts: Vec<_> = value.split('.').collect();
-    if parts.len() != 3 || parts.iter().any(|part| part.is_empty()) {
-        return false;
-    }
-    URL_SAFE_NO_PAD
-        .decode(parts[1])
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-        .is_some_and(|claims| claims.get("role").and_then(Value::as_str) == Some("anon"))
 }
 
 #[derive(Deserialize)]
@@ -285,12 +255,15 @@ mod tests {
     use super::*;
     #[test]
     fn only_accepts_public_key_formats() {
+        use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+
+        let url = "https://example.test";
         let anon = URL_SAFE_NO_PAD.encode(br#"{"role":"anon"}"#);
         let service = URL_SAFE_NO_PAD.encode(br#"{"role":"service_role"}"#);
-        assert!(public_key(&format!("header.{anon}.signature")));
-        assert!(public_key("sb_publishable_example"));
-        assert!(!public_key(&format!("header.{service}.signature")));
-        assert!(!public_key("sb_secret_example"));
+        assert!(Supabase::configure(url, &format!("header.{anon}.signature")).is_ok());
+        assert!(Supabase::configure(url, "sb_publishable_example").is_ok());
+        assert!(Supabase::configure(url, &format!("header.{service}.signature")).is_err());
+        assert!(Supabase::configure(url, "sb_secret_example").is_err());
     }
     #[test]
     fn rejects_http_credentials_query_and_non_root_url() {

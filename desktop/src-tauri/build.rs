@@ -1,4 +1,38 @@
+#[path = "src/cloud_config.rs"]
+mod cloud_config;
+
+use std::env;
+
+const MODE: &str = "FLOWSTATE_PACKAGED_CLOUD_MODE";
+const URL: &str = "FLOWSTATE_TEST_SUPABASE_URL";
+const KEY: &str = "FLOWSTATE_TEST_SUPABASE_PUBLIC_KEY";
+
+fn configure_cloud() {
+    for name in [MODE, URL, KEY] {
+        println!("cargo:rerun-if-env-changed={name}");
+    }
+    let mode = env::var(MODE).unwrap_or_else(|_| "developer".into());
+    match mode.as_str() {
+        "developer" | "offline" => {}
+        "test" => {
+            let url = env::var(URL).expect("test packaging requires FLOWSTATE_TEST_SUPABASE_URL");
+            let key =
+                env::var(KEY).expect("test packaging requires FLOWSTATE_TEST_SUPABASE_PUBLIC_KEY");
+            let origin = cloud_config::public_project(&url, &key)
+                .expect("test packaging requires an HTTPS origin and a publishable or anon key");
+            println!("cargo:rustc-env=FLOWSTATE_COMPILED_SUPABASE_URL={origin}");
+            println!(
+                "cargo:rustc-env=FLOWSTATE_COMPILED_SUPABASE_KEY={}",
+                key.trim()
+            );
+        }
+        _ => panic!("unsupported FLOWSTATE_PACKAGED_CLOUD_MODE"),
+    }
+    println!("cargo:rustc-env=FLOWSTATE_COMPILED_CLOUD_MODE={mode}");
+}
+
 fn main() {
+    configure_cloud();
     let manifest = tauri_build::AppManifest::new().commands(&[
         "get_app_info",
         "get_auth_status",

@@ -1111,6 +1111,7 @@ dependencies = [
  "tauri-plugin-notification",
  "tempfile",
  "tokio",
+ "url",
  "uuid",
  "zbus 6.6.0",
 ]

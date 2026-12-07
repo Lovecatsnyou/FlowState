@@ -138,6 +138,26 @@ pub(crate) struct Auth {
     remote_revoked: Option<bool>,
 }
 
+enum PackagedCloud {
+    Offline,
+    Test {
+        url: &'static str,
+        key: &'static str,
+    },
+    Developer,
+}
+
+fn packaged_configuration() -> PackagedCloud {
+    match env!("FLOWSTATE_COMPILED_CLOUD_MODE") {
+        "offline" => PackagedCloud::Offline,
+        "test" => PackagedCloud::Test {
+            url: option_env!("FLOWSTATE_COMPILED_SUPABASE_URL").expect("validated test URL"),
+            key: option_env!("FLOWSTATE_COMPILED_SUPABASE_KEY").expect("validated test key"),
+        },
+        _ => PackagedCloud::Developer,
+    }
+}
+
 impl Auth {
     fn local(path: PathBuf) -> Self {
         Self {
@@ -158,8 +178,14 @@ impl Auth {
     }
 
     pub(crate) fn new(path: PathBuf) -> Self {
-        let url = env::var("FLOWSTATE_SUPABASE_URL").ok();
-        let key = env::var("FLOWSTATE_SUPABASE_PUBLIC_KEY").ok();
+        let (url, key) = match packaged_configuration() {
+            PackagedCloud::Offline => (None, None),
+            PackagedCloud::Test { url, key } => (Some(url.into()), Some(key.into())),
+            PackagedCloud::Developer => (
+                env::var("FLOWSTATE_SUPABASE_URL").ok(),
+                env::var("FLOWSTATE_SUPABASE_PUBLIC_KEY").ok(),
+            ),
+        };
         let mut auth = Self::local(path);
         match (url, key) {
             (None, None) => {}

@@ -21,6 +21,13 @@ on:
       - '.github/workflows/desktop-build.yml'
   workflow_dispatch:
     inputs:
+      cloud_mode:
+        description: Use the isolated test Supabase project or package for offline use
+        type: choice
+        options:
+          - offline
+          - test
+        default: offline
       use_cache:
         description: Restore and save dependency caches
         type: boolean
@@ -95,6 +102,9 @@ jobs:
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
+          FLOWSTATE_PACKAGED_CLOUD_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.cloud_mode == 'test' && 'test' || 'offline' }}
+          FLOWSTATE_TEST_SUPABASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.cloud_mode == 'test' && vars.FLOWSTATE_TEST_SUPABASE_URL || '' }}
+          FLOWSTATE_TEST_SUPABASE_PUBLIC_KEY: ${{ github.event_name == 'workflow_dispatch' && inputs.cloud_mode == 'test' && vars.FLOWSTATE_TEST_SUPABASE_PUBLIC_KEY || '' }}
         run: npm run tauri build -- --ci --no-bundle --target "$TARGET" -- --locked
 
       - name: Package Linux installers
@@ -131,6 +141,7 @@ jobs:
         working-directory: desktop
         env:
           TARGET: ${{ matrix.target }}
+          FLOWSTATE_PACKAGED_CLOUD_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.cloud_mode == 'test' && 'test' || 'offline' }}
         run: node scripts/collect-bundles.mjs
 
       - name: Upload packages for internal testing

@@ -129,6 +129,18 @@ fn paged_pull_updates_actual_tasks_and_keeps_unrelated_local_intents() {
     assert!(snapshot.status.pull_pending);
     assert_eq!(snapshot.status.pending, 1);
     assert_eq!(tasks(path, revision).len(), 2);
+    let version = || {
+        database::open_existing(path)
+            .unwrap()
+            .query_row(
+                "SELECT revision FROM notification_inputs WHERE profile_id = ?1",
+                [&scope.profile.id],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap()
+    };
+    let after_pull = version();
+    assert!(after_pull > 1);
 
     let deletion = change(&inbound, 2, Value::Null);
     assert_eq!(
@@ -136,6 +148,7 @@ fn paged_pull_updates_actual_tasks_and_keeps_unrelated_local_intents() {
         Ok((2, true))
     );
     assert_eq!(tasks(path, revision)[0].id, local.id);
+    assert!(version() > after_pull);
     assert_eq!(
         store::freeze_next(path, &scope).unwrap().unwrap().entity_id,
         local.id

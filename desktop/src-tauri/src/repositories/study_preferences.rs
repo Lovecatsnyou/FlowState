@@ -26,24 +26,29 @@ pub(crate) fn load(data_dir: &Path, revision: i64) -> Result<StudyPreferences, R
         data_dir,
         TransactionBehavior::Deferred,
         revision,
-        |connection, profile_id| {
-            Ok(connection.query_row(
-                "SELECT monday_minutes, tuesday_minutes, wednesday_minutes, thursday_minutes,
+        |connection, profile_id| Ok(read(connection, &profile_id)?),
+    )
+}
+
+pub(crate) fn read(
+    connection: &Connection,
+    profile_id: &str,
+) -> rusqlite::Result<StudyPreferences> {
+    connection.query_row(
+        "SELECT monday_minutes, tuesday_minutes, wednesday_minutes, thursday_minutes,
                     friday_minutes, saturday_minutes, sunday_minutes
              FROM study_preferences WHERE profile_id = ?1",
-                [profile_id],
-                |row| {
-                    Ok(StudyPreferences {
-                        monday: row.get(0)?,
-                        tuesday: row.get(1)?,
-                        wednesday: row.get(2)?,
-                        thursday: row.get(3)?,
-                        friday: row.get(4)?,
-                        saturday: row.get(5)?,
-                        sunday: row.get(6)?,
-                    })
-                },
-            )?)
+        [profile_id],
+        |row| {
+            Ok(StudyPreferences {
+                monday: row.get(0)?,
+                tuesday: row.get(1)?,
+                wednesday: row.get(2)?,
+                thursday: row.get(3)?,
+                friday: row.get(4)?,
+                saturday: row.get(5)?,
+                sunday: row.get(6)?,
+            })
         },
     )
 }

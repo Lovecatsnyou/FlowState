@@ -27,6 +27,12 @@
     "allow-disable-sync",
     "allow-synchronize-now",
     "allow-list-sync-conflicts",
-    "allow-resolve-sync-conflict"
+    "allow-resolve-sync-conflict",
+    "allow-get-notification-settings",
+    "allow-save-notification-settings",
+    "allow-get-notification-status",
+    "allow-send-test-notification",
+    "allow-get-notification-inputs",
+    "allow-update-notification-model"
   ]
 }

@@ -50,14 +50,18 @@ pub(crate) fn with_active_repository<T>(
     operation: impl FnOnce(&TaskRepository<'_>) -> Result<T, RepositoryError>,
 ) -> Result<T, RepositoryError> {
     profiles::with_active(data_dir, behavior, revision, |connection, profile_id| {
-        operation(&TaskRepository {
-            connection,
-            profile_id,
-        })
+        operation(&TaskRepository::for_profile(connection, profile_id))
     })
 }
 
-impl TaskRepository<'_> {
+impl<'connection> TaskRepository<'connection> {
+    pub(crate) fn for_profile(connection: &'connection Connection, profile_id: String) -> Self {
+        Self {
+            connection,
+            profile_id,
+        }
+    }
+
     pub(crate) fn create(&self, input: CreateTaskInput) -> Result<Task, RepositoryError> {
         let input = input.validate()?;
         let id = Uuid::new_v4().to_string();

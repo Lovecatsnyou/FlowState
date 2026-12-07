@@ -101,7 +101,7 @@ fn database_status_returns_ready_after_real_initialization() {
         Ok(json!({
             "storage": "sqlite",
             "state": "ready",
-            "schemaVersion": 3,
+            "schemaVersion": 4,
         }))
     );
     assert!(directory.path().join("storage/flowstate.sqlite3").is_file());
@@ -128,14 +128,14 @@ fn database_status_reports_an_incompatible_schema_version() {
     database::initialize(directory.path()).unwrap();
     let database =
         rusqlite::Connection::open(directory.path().join("storage/flowstate.sqlite3")).unwrap();
-    database.pragma_update(None, "user_version", 4).unwrap();
+    database.pragma_update(None, "user_version", 5).unwrap();
     drop(database);
     assert_eq!(
         request("get_database_status", Some(directory.path()), false),
         Ok(json!({
             "storage": "sqlite",
             "state": "error",
-            "schemaVersion": 4,
+            "schemaVersion": 5,
             "error": "incompatible_schema",
         }))
     );
@@ -285,7 +285,7 @@ fn task_ipc_reports_database_and_profile_errors_without_details() {
         Err(json!({"code":"profile_unavailable"})),
     );
     let connection = database::open_existing(path).unwrap();
-    connection.pragma_update(None, "user_version", 4).unwrap();
+    connection.pragma_update(None, "user_version", 5).unwrap();
     assert_eq!(
         invoke(&ambiguous, "list_tasks", json!({}), false),
         Err(json!({"code":"database_unavailable"})),
@@ -488,5 +488,62 @@ fn sync_ipc_is_local_and_rejects_stale_profile_scopes() {
         "resolve_sync_conflict",
     ] {
         assert!(invoke(&window, command, json!({"profileRevision":0}), true).is_err());
+    }
+}
+
+#[test]
+fn notification_ipc_keeps_the_profile_and_delivery_capability_local() {
+    let dir = tempdir().unwrap();
+    let (_app, window) = test_window(Some(dir.path()));
+    let settings = invoke(
+        &window,
+        "get_notification_settings",
+        json!({"profileRevision":0}),
+        false,
+    )
+    .unwrap();
+    assert_eq!(settings["enabled"], false);
+    assert_eq!(settings["showTitles"], false);
+    assert_eq!(
+        invoke(
+            &window,
+            "get_notification_settings",
+            json!({"profileRevision":10}),
+            false
+        ),
+        Err(json!("profile_changed")),
+    );
+    let mut invalid = settings.clone();
+    invalid["dailyTime"] = json!("99:00");
+    assert_eq!(
+        invoke(
+            &window,
+            "save_notification_settings",
+            json!({"profileRevision":0, "input":invalid}),
+            false
+        ),
+        Err(json!("invalid_settings"))
+    );
+    for (command, args) in [
+        ("get_notification_settings", json!({"profileRevision":0})),
+        (
+            "save_notification_settings",
+            json!({"profileRevision":0,"input":settings}),
+        ),
+        ("get_notification_status", json!({"profileRevision":0})),
+        ("send_test_notification", json!({"profileRevision":0})),
+        (
+            "get_notification_inputs",
+            json!({"profileRevision":0,"known":null}),
+        ),
+        (
+            "update_notification_model",
+            json!({"model":{
+                "key":{"day":"2027-01-01","profileRevision":0,"inputsRevision":0},
+                "plan":{"sessions":0,"minutes":0,"hasUnallocated":false},"workload":null
+            }}),
+        ),
+    ] {
+        assert!(invoke(&window, command, args, true).is_err(), "{command}");
     }
 }

@@ -4,6 +4,7 @@ mod auth;
 mod commands;
 mod database;
 mod domain;
+mod notifications;
 mod repositories;
 mod sync;
 
@@ -31,6 +32,12 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         commands::sync::synchronize_now,
         commands::sync::list_sync_conflicts,
         commands::sync::resolve_sync_conflict,
+        commands::notifications::get_notification_settings,
+        commands::notifications::save_notification_settings,
+        commands::notifications::get_notification_status,
+        commands::notifications::send_test_notification,
+        commands::notifications::get_notification_inputs,
+        commands::notifications::update_notification_model,
     ])
 }
 
@@ -38,11 +45,15 @@ pub fn run() {
     with_commands(tauri::Builder::default())
         .manage(commands::auth::AuthState::default())
         .manage(sync::Worker::default())
+        .manage(notifications::delivery::Delivery::default())
+        .manage(notifications::worker::Worker::default())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             app.manage(commands::database_status::DatabaseState::start(
                 app.path().app_local_data_dir(),
             ));
             commands::sync::start(app.handle().clone());
+            notifications::worker::start(app.handle().clone());
             Ok(())
         })
         .run(tauri::generate_context!())

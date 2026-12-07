@@ -26,6 +26,8 @@ fn main() {
         "save_notification_settings",
         "get_notification_status",
         "send_test_notification",
+        "get_notification_inputs",
+        "update_notification_model",
     ]);
     let attributes = tauri_build::Attributes::new().app_manifest(manifest);
 

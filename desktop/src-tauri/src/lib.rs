@@ -36,6 +36,8 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         commands::notifications::save_notification_settings,
         commands::notifications::get_notification_status,
         commands::notifications::send_test_notification,
+        commands::notifications::get_notification_inputs,
+        commands::notifications::update_notification_model,
     ])
 }
 
@@ -44,12 +46,14 @@ pub fn run() {
         .manage(commands::auth::AuthState::default())
         .manage(sync::Worker::default())
         .manage(notifications::delivery::Delivery::default())
+        .manage(notifications::worker::Worker::default())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             app.manage(commands::database_status::DatabaseState::start(
                 app.path().app_local_data_dir(),
             ));
             commands::sync::start(app.handle().clone());
+            notifications::worker::start(app.handle().clone());
             Ok(())
         })
         .run(tauri::generate_context!())

@@ -45,8 +45,12 @@ pub(crate) async fn save_notification_settings<R: Runtime>(
     profile_revision: i64,
     input: Settings,
 ) -> Result<Settings, Error> {
-    run(window, move |path, _| {
-        settings::save(path, profile_revision, input)
+    run(window, move |path, window| {
+        let saved = settings::save(path, profile_revision, input)?;
+        if let Some(worker) = window.try_state::<Worker>() {
+            worker.wake();
+        }
+        Ok(saved)
     })
     .await
 }
@@ -79,6 +83,37 @@ pub(crate) async fn send_test_notification<R: Runtime>(
             profile_revision,
             |_, _| Ok(delivery.test(window.app_handle())),
         )?
+    })
+    .await
+}
+
+use crate::notifications::{
+    model::{self, Inputs, Key, Model},
+    worker::Worker,
+};
+
+#[tauri::command]
+pub(crate) async fn get_notification_inputs<R: Runtime>(
+    window: WebviewWindow<R>,
+    profile_revision: i64,
+    known: Option<Key>,
+) -> Result<Option<Inputs>, Error> {
+    run(window, move |path, _| {
+        model::inputs(path, profile_revision, known)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn update_notification_model<R: Runtime>(
+    window: WebviewWindow<R>,
+    model: Model,
+) -> Result<(), Error> {
+    run(window, move |path, window| {
+        window
+            .try_state::<Worker>()
+            .ok_or(Error::Unavailable)?
+            .update(path, model)
     })
     .await
 }

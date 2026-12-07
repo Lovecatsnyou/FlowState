@@ -1,5 +1,8 @@
 pub(crate) mod delivery;
+pub(crate) mod model;
+mod reminders;
 pub(crate) mod settings;
+pub(crate) mod worker;
 
 use serde::Serialize;
 
@@ -9,6 +12,8 @@ use crate::repositories::tasks::RepositoryError;
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Error {
     InvalidSettings,
+    InvalidModel,
+    StaleModel,
     Busy,
     ProfileChanged,
     Storage,

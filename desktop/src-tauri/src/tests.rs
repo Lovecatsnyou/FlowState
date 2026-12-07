@@ -14,8 +14,9 @@ use super::{commands::database_status::DatabaseState, with_commands};
 use crate::database;
 
 fn test_window(data_dir: Option<&Path>) -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
-    let mut builder =
-        with_commands(mock_builder()).manage(crate::commands::auth::AuthState::default());
+    let mut builder = with_commands(mock_builder())
+        .manage(crate::commands::auth::AuthState::default())
+        .manage(crate::sync::Worker::default());
     if let Some(path) = data_dir {
         builder = builder.manage(DatabaseState::start(Ok(path.to_path_buf())));
     }
@@ -100,7 +101,7 @@ fn database_status_returns_ready_after_real_initialization() {
         Ok(json!({
             "storage": "sqlite",
             "state": "ready",
-            "schemaVersion": 2,
+            "schemaVersion": 3,
         }))
     );
     assert!(directory.path().join("storage/flowstate.sqlite3").is_file());
@@ -127,14 +128,14 @@ fn database_status_reports_an_incompatible_schema_version() {
     database::initialize(directory.path()).unwrap();
     let database =
         rusqlite::Connection::open(directory.path().join("storage/flowstate.sqlite3")).unwrap();
-    database.pragma_update(None, "user_version", 3).unwrap();
+    database.pragma_update(None, "user_version", 4).unwrap();
     drop(database);
     assert_eq!(
         request("get_database_status", Some(directory.path()), false),
         Ok(json!({
             "storage": "sqlite",
             "state": "error",
-            "schemaVersion": 3,
+            "schemaVersion": 4,
             "error": "incompatible_schema",
         }))
     );
@@ -284,7 +285,7 @@ fn task_ipc_reports_database_and_profile_errors_without_details() {
         Err(json!({"code":"profile_unavailable"})),
     );
     let connection = database::open_existing(path).unwrap();
-    connection.pragma_update(None, "user_version", 3).unwrap();
+    connection.pragma_update(None, "user_version", 4).unwrap();
     assert_eq!(
         invoke(&ambiguous, "list_tasks", json!({}), false),
         Err(json!({"code":"database_unavailable"})),
@@ -449,5 +450,43 @@ fn auth_commands_deny_remote_origins_and_reject_identity_injection() {
     assert_eq!(state["profileRevision"], 0);
     for field in ["accessToken", "refreshToken", "password", "supabaseUserId"] {
         assert!(state.get(field).is_none());
+    }
+}
+
+#[test]
+fn sync_ipc_is_local_and_rejects_stale_profile_scopes() {
+    let dir = tempdir().unwrap();
+    let (_app, window) = test_window(Some(dir.path()));
+    let status = invoke(
+        &window,
+        "get_sync_status",
+        json!({"profileRevision":0}),
+        false,
+    )
+    .unwrap();
+    assert_eq!(status["phase"], "local");
+    assert_eq!(status["enabled"], false);
+    assert_eq!(
+        invoke(&window, "enable_sync", json!({"profileRevision":0}), false),
+        Err(json!("authentication"))
+    );
+    assert_eq!(
+        invoke(
+            &window,
+            "list_sync_conflicts",
+            json!({"profileRevision":42}),
+            false
+        ),
+        Err(json!("profile_changed"))
+    );
+    for command in [
+        "get_sync_status",
+        "enable_sync",
+        "disable_sync",
+        "synchronize_now",
+        "list_sync_conflicts",
+        "resolve_sync_conflict",
+    ] {
+        assert!(invoke(&window, command, json!({"profileRevision":0}), true).is_err());
     }
 }

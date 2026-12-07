@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::AuthError;
+use crate::sync::Endpoint;
 
 pub(super) struct Credentials {
     pub(super) email: String,
@@ -41,16 +42,28 @@ pub(super) trait AuthApi: Send {
     fn rotate(&self, token: &str) -> Result<Tokens, AuthError>;
     fn user(&self, token: &str) -> Result<User, AuthError>;
     fn logout(&self, token: &str) -> Result<(), AuthError>;
+    fn sync_endpoint(&self) -> Option<Endpoint> {
+        None
+    }
 }
 
 pub(super) struct Supabase {
     client: Client,
     origin: Url,
     key: HeaderValue,
+    sync: Endpoint,
 }
 
 impl Supabase {
     pub(super) fn configure(url: &str, key: &str) -> Result<Self, AuthError> {
+        Self::configure_with_root(url, key, None)
+    }
+
+    pub(super) fn configure_with_root(
+        url: &str,
+        key: &str,
+        root: Option<reqwest::Certificate>,
+    ) -> Result<Self, AuthError> {
         let origin = Url::parse(url.trim()).map_err(|_| AuthError::Configuration)?;
         let key = key.trim();
         if origin.scheme() != "https"
@@ -66,17 +79,22 @@ impl Supabase {
         }
         let mut key = HeaderValue::from_str(key).map_err(|_| AuthError::Configuration)?;
         key.set_sensitive(true);
-        let client = Client::builder()
+        let mut builder = Client::builder()
             .https_only(true)
             .redirect(Policy::none())
             .connect_timeout(Duration::from_secs(5))
-            .timeout(Duration::from_secs(12))
-            .build()
+            .timeout(Duration::from_secs(12));
+        if let Some(root) = &root {
+            builder = builder.add_root_certificate(root.clone());
+        }
+        let client = builder.build().map_err(|_| AuthError::Configuration)?;
+        let sync = Endpoint::new(origin.clone(), key.clone(), root)
             .map_err(|_| AuthError::Configuration)?;
         Ok(Self {
             client,
             origin,
             key,
+            sync,
         })
     }
 
@@ -182,6 +200,9 @@ fn tokens(value: Value) -> Result<Tokens, AuthError> {
 }
 
 impl AuthApi for Supabase {
+    fn sync_endpoint(&self) -> Option<Endpoint> {
+        Some(self.sync.clone())
+    }
     fn authenticate(
         &self,
         credentials: Credentials,

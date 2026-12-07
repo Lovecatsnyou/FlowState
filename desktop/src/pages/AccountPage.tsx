@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from "react";
 import type { AuthController } from "../hooks/useAuth";
+import { SyncPanel } from "../components/sync/SyncPanel";
+import type { SyncController } from "../hooks/useSync";
 import type { AuthPhase } from "../services/auth";
 
 const statusLabels: Record<AuthPhase, string> = {
@@ -15,7 +17,7 @@ const statusLabels: Record<AuthPhase, string> = {
   busy: "Облачная сессия используется другим экземпляром FlowState.",
 };
 
-export function AccountPage({ auth }: { auth: AuthController }) {
+export function AccountPage({ auth, sync }: { auth: AuthController; sync?: SyncController }) {
   const [register, setRegister] = useState(false);
   const { status, busy, loading, request } = auth;
   const phase = status?.phase;
@@ -44,7 +46,7 @@ export function AccountPage({ auth }: { auth: AuthController }) {
         <p role="status">{phase ? statusLabels[phase] : loading ? "Загрузка состояния аккаунта…" : "Состояние аккаунта недоступно."}</p>
         <p>{status?.localProfile === "account" ? "Открыт локальный профиль аккаунта." : "Гостевой профиль работает без регистрации и интернета."}</p>
         {status?.email && <p className="account-email">{status.email}</p>}
-        <p>Задачи и настройки хранятся на этом устройстве. Облачная синхронизация пока недоступна.</p>
+        <p>Задачи и настройки хранятся на этом устройстве и доступны без интернета.</p>
         {auth.error && <p className="inline-error" role="alert">{auth.error}</p>}
         {status?.storageWarning && <p role="status">Системное хранилище сессии недоступно. Сессия может не восстановиться после перезапуска.</p>}
         {status?.remoteRevoked === false && <p role="status">Локальный выход выполнен. Завершить сессию на сервере не удалось.</p>}
@@ -86,6 +88,7 @@ export function AccountPage({ auth }: { auth: AuthController }) {
             onClick={() => void request("sign_out")}>Выйти</button>}
         </div>
       </div>
+      {sync && <SyncPanel sync={sync} canEnable={phase === "authenticated" && status?.localProfile === "account"} />}
     </section>
   );
 }

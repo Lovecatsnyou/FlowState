@@ -49,7 +49,7 @@ fn empty_list_and_persisted_tasks_with_unique_v4_ids() {
     assert_eq!(first.title, "Первое");
     assert_eq!(first.created_at, first.updated_at);
 
-    assert_eq!(database::initialize(path).unwrap(), 2);
+    assert_eq!(database::initialize(path).unwrap(), 3);
     let reopened =
         with_active_repository(path, TransactionBehavior::Deferred, 0, |repo| repo.get(id))
             .unwrap();
@@ -316,4 +316,63 @@ fn concurrent_disjoint_patches_preserve_both_fields() {
             .unwrap();
     assert_eq!(updated.title, "Новая");
     assert_eq!(updated.subject, "Физика");
+}
+
+#[test]
+fn outbox_preserves_inflight_request_and_coalesces_later_edits_across_reopen() {
+    let dir = fixture();
+    let task = create(dir.path(), "Исходная", "2028-02-29");
+    let id = Uuid::parse_str(&task.id).unwrap();
+    let connection = database::open_existing(dir.path()).unwrap();
+    let first: String = connection
+        .query_row(
+            "UPDATE sync_outbox SET state = 'sending' RETURNING operation_id",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    drop(connection);
+    with_active_repository(dir.path(), TransactionBehavior::Immediate, 0, |repo| {
+        repo.update(
+            id,
+            UpdateTaskInput {
+                title: Some("Изменение".into()),
+                ..Default::default()
+            },
+        )?;
+        repo.delete(id)
+    })
+    .unwrap();
+
+    let connection = database::open_existing(dir.path()).unwrap();
+    let frozen: (String, String) = connection.query_row(
+        "SELECT operation_id, json_extract(desired, '$.title') FROM sync_outbox WHERE state = 'sending'",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    ).unwrap();
+    assert_eq!(frozen, (first, "Исходная".into()));
+    let tail: (String, String) = connection.query_row(
+        "SELECT desired, json_extract(base_snapshot, '$.title') FROM sync_outbox WHERE state = 'pending'",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    ).unwrap();
+    assert_eq!(tail, ("null".into(), "Исходная".into()));
+    assert!(list(dir.path()).is_empty());
+}
+
+#[test]
+fn failure_to_record_outbox_rolls_back_the_task_write() {
+    let dir = fixture();
+    database::open_existing(dir.path())
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER fail_outbox BEFORE INSERT ON sync_outbox
+         BEGIN SELECT raise(ABORT, 'outbox write failed'); END;",
+        )
+        .unwrap();
+    let result = with_active_repository(dir.path(), TransactionBehavior::Immediate, 0, |repo| {
+        repo.create(input("Локальная задача", "2029-01-02"))
+    });
+    assert!(result.is_err());
+    assert!(list(dir.path()).is_empty());
 }

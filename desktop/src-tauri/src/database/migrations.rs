@@ -6,6 +6,7 @@ const APPLICATION_ID: i64 = 0x464C4F57; // FLOW
 const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0001_initial.sql"),
     include_str!("../../migrations/0002_local_profile_state.sql"),
+    include_str!("../../migrations/0003_sync_state.sql"),
 ];
 
 pub(super) fn require_current_schema(connection: &Connection) -> Result<(), DatabaseError> {

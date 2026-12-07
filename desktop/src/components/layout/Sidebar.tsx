@@ -47,8 +47,8 @@ export function Sidebar({ section, database, onNavigate }: {
           );
         })}
       </nav>
-      <div className="sidebar__local" aria-label="Локальный режим">
-        <span className="sidebar__mode">Локальный режим</span>
+      <div className="sidebar__local" aria-label="Локальные данные">
+        <span className="sidebar__mode">Локальные данные</span>
         <DatabaseIndicator connection={database} />
       </div>
     </aside>

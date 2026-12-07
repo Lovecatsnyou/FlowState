@@ -16,6 +16,12 @@ fn main() {
         "delete_task",
         "get_study_preferences",
         "save_study_preferences",
+        "get_sync_status",
+        "enable_sync",
+        "disable_sync",
+        "synchronize_now",
+        "list_sync_conflicts",
+        "resolve_sync_conflict",
     ]);
     let attributes = tauri_build::Attributes::new().app_manifest(manifest);
 

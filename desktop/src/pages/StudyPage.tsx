@@ -14,19 +14,13 @@ export function StudyPage({ study, reload }: {
   study: StudyPreferencesController;
   reload: () => void;
 }) {
-  let content;
-  if (study.readError) {
-    content = <StudyError message={study.readError} retry={reload} />;
-  } else if (study.loading || !study.preferences) {
-    content = <p role="status">Загрузка недельной доступности…</p>;
-  } else {
-    content = <StudyPreferencesForm preferences={study.preferences} saving={study.saving} onSave={study.save} />;
-  }
-
   return (
     <section className="page study-page" aria-labelledby="study-title">
       <h1 id="study-title">Настройки</h1>
-      {content}
+      {study.readError && <StudyError message={study.readError} retry={reload} />}
+      {!study.preferences && !study.readError && <p role="status">Загрузка недельной доступности…</p>}
+      {study.preferences && <StudyPreferencesForm
+        preferences={study.preferences} saving={study.saving || study.loading} onSave={study.save} />}
     </section>
   );
 }

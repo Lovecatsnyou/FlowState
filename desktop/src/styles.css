@@ -450,3 +450,62 @@ h2 { line-height: 1.24; }
 .account-actions { display: flex; flex-wrap: wrap; gap: 0.65rem; }
 .account-actions:empty { display: none; }
 .account-actions .button { max-width: 100%; white-space: normal; }
+
+.sync-panel, .sync-conflict {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sync-panel {
+  max-width: 46rem;
+  margin-block-start: 1rem;
+  padding: 1.25rem;
+}
+
+.sync-panel h2, .sync-panel h3, .sync-panel p, .sync-fields, .sync-fields dd {
+  margin: 0;
+}
+
+.sync-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.sync-conflict {
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  padding: 0.75rem;
+}
+
+.sync-conflict summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+
+.sync-conflict summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.sync-versions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.75rem;
+  margin-block: 0.75rem;
+}
+
+.sync-fields {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.sync-fields div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.65rem;
+}
+
+.sync-fields dt { font-weight: 600; }

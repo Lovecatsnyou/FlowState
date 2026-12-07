@@ -1,3 +1,4 @@
+pub(crate) mod delivery;
 pub(crate) mod settings;
 
 use serde::Serialize;
@@ -8,6 +9,7 @@ use crate::repositories::tasks::RepositoryError;
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Error {
     InvalidSettings,
+    Busy,
     ProfileChanged,
     Storage,
     Unavailable,

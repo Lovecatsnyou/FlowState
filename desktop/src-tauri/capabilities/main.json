@@ -29,6 +29,8 @@
     "allow-list-sync-conflicts",
     "allow-resolve-sync-conflict",
     "allow-get-notification-settings",
-    "allow-save-notification-settings"
+    "allow-save-notification-settings",
+    "allow-get-notification-status",
+    "allow-send-test-notification"
   ]
 }

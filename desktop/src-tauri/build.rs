@@ -24,6 +24,8 @@ fn main() {
         "resolve_sync_conflict",
         "get_notification_settings",
         "save_notification_settings",
+        "get_notification_status",
+        "send_test_notification",
     ]);
     let attributes = tauri_build::Attributes::new().app_manifest(manifest);
 

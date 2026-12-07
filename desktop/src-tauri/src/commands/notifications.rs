@@ -50,3 +50,35 @@ pub(crate) async fn save_notification_settings<R: Runtime>(
     })
     .await
 }
+
+use crate::notifications::delivery::{Delivery, Status};
+
+#[tauri::command]
+pub(crate) async fn get_notification_status<R: Runtime>(
+    window: WebviewWindow<R>,
+    profile_revision: i64,
+) -> Result<Status, Error> {
+    run(window, move |path, window| {
+        settings::load(path, profile_revision)?;
+        let delivery = window.try_state::<Delivery>().ok_or(Error::Unavailable)?;
+        Ok(delivery.status(window.app_handle()))
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn send_test_notification<R: Runtime>(
+    window: WebviewWindow<R>,
+    profile_revision: i64,
+) -> Result<(), Error> {
+    run(window, move |path, window| {
+        let delivery = window.try_state::<Delivery>().ok_or(Error::Unavailable)?;
+        crate::repositories::profiles::with_active(
+            path,
+            rusqlite::TransactionBehavior::Deferred,
+            profile_revision,
+            |_, _| Ok(delivery.test(window.app_handle())),
+        )?
+    })
+    .await
+}

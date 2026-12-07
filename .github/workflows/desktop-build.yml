@@ -103,8 +103,8 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           FLOWSTATE_PACKAGED_CLOUD_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.cloud_mode == 'test' && 'test' || 'offline' }}
-          FLOWSTATE_TEST_SUPABASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.cloud_mode == 'test' && vars.FLOWSTATE_TEST_SUPABASE_URL || '' }}
-          FLOWSTATE_TEST_SUPABASE_PUBLIC_KEY: ${{ github.event_name == 'workflow_dispatch' && inputs.cloud_mode == 'test' && vars.FLOWSTATE_TEST_SUPABASE_PUBLIC_KEY || '' }}
+          FLOWSTATE_TEST_SUPABASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.cloud_mode == 'test' && secrets.FLOWSTATE_TEST_SUPABASE_URL || '' }}
+          FLOWSTATE_TEST_SUPABASE_PUBLIC_KEY: ${{ github.event_name == 'workflow_dispatch' && inputs.cloud_mode == 'test' && secrets.FLOWSTATE_TEST_SUPABASE_PUBLIC_KEY || '' }}
         run: npm run tauri build -- --ci --no-bundle --target "$TARGET" -- --locked
 
       - name: Package Linux installers

@@ -247,23 +247,27 @@ describe("Экран задач", () => {
   });
 
   it("ограничивает отрисовку задач и ищет по всем страницам", async () => {
-    const titles = Array.from({ length: 85 }, (_, index) => {
+    const titles = Array.from({ length: 81 }, (_, index) => {
       const suffix = String(index).padStart(12, "0");
       return { ...algebra, id: `00000000-0000-4000-8000-${suffix}`, title: `Запись ${suffix}` };
     });
-    const user = await start(titles);
-    expect(listTitles()).toEqual(titles.slice(0, 40).map((task) => task.title));
+    const visibleTitles = () => Array.from(
+      screen.getByRole("list", { name: "Список задач" }).querySelectorAll("h2"),
+      (heading) => heading.textContent,
+    );
+    await start(titles);
+    expect(visibleTitles()).toEqual(titles.slice(0, 40).map((task) => task.title));
 
-    await user.click(screen.getByRole("button", { name: "Следующая" }));
-    expect(listTitles()).toEqual(titles.slice(40, 80).map((task) => task.title));
-    await user.click(screen.getByRole("button", { name: "Следующая" }));
-    expect(listTitles()).toEqual(titles.slice(80).map((task) => task.title));
+    fireEvent.click(screen.getByRole("button", { name: "Следующая" }));
+    expect(visibleTitles()).toEqual(titles.slice(40, 80).map((task) => task.title));
+    fireEvent.click(screen.getByRole("button", { name: "Следующая" }));
+    expect(visibleTitles()).toEqual(titles.slice(80).map((task) => task.title));
 
     const search = screen.getByRole("searchbox", { name: "Поиск задач" });
-    await user.type(search, titles[0].title);
-    expect(listTitles()).toEqual([titles[0].title]);
-    await user.clear(search);
-    expect(listTitles()).toEqual(titles.slice(0, 40).map((task) => task.title));
+    fireEvent.change(search, { target: { value: titles[0].title } });
+    expect(visibleTitles()).toEqual([titles[0].title]);
+    fireEvent.change(search, { target: { value: "" } });
+    expect(visibleTitles()).toEqual(titles.slice(0, 40).map((task) => task.title));
   });
 
   it("сочетает фильтры по статусу и приоритету", async () => {

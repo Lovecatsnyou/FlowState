@@ -83,7 +83,8 @@ jobs:
 
       - name: Run frontend tests
         working-directory: desktop
-        run: npm run test
+        # Browser-like component tests compete for CPU on hosted runners.
+        run: npm run test -- --maxWorkers=2 --testTimeout=15000
 
       - name: Check Rust formatting
         working-directory: desktop/src-tauri

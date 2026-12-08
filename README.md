@@ -153,6 +153,18 @@ npm run dev
 2. Введите почту и пароль тестового аккаунта и нажмите **Войти**. После успешного входа откроется панель **Dashboard** (`/dashboard`).
 3. Чтобы остановить сервер, нажмите **Ctrl+C** в терминале, где выполняется `npm run dev`.
 
+### Если порт занят
+
+Ошибка `EADDRINUSE` означает, что порт уже используется. Если его занял сервер, который вы запустили раньше, остановите этот сервер через **Ctrl+C** в том же терминале.
+
+Если процесс нужно оставить запущенным, запустите FlowState на другом свободном порту, например:
+
+```bash
+npm run dev -- --port 3014
+```
+
+Затем откройте страницу `/login` по локальному адресу из терминала. Для порта 3014 это `http://localhost:3014/login`.
+
 ## FlowState Desktop
 
 В ветке main версия Desktop указана как 0.1.0. Сборка Preview зафиксирована тегом [desktop-v0.1.0](https://github.com/Lovecatsnyou/FlowState/tree/desktop-v0.1.0). Версия 1.0.0-rc.1 — кандидат для внутреннего тестирования, зафиксированный тегом [desktop-v1.0.0-rc.1](https://github.com/Lovecatsnyou/FlowState/tree/desktop-v1.0.0-rc.1). [Документация текущих исходников](desktop/README.md), [заметки о кандидате](https://github.com/Lovecatsnyou/FlowState/blob/desktop-v1.0.0-rc.1/desktop/docs/RELEASE_NOTES.md).

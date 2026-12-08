@@ -81,7 +81,12 @@ test('SSR, гидратация и действия Tasks используют �
   }
 });
 
-test('создание, редактирование и удаление отправляются в Supabase', async () => {
+const titleField = 'input[placeholder="Например, подготовить презентацию"]';
+const subjectField = 'input[placeholder="Название предмета"]';
+const deadlineField = 'input[type="date"]';
+const estimateField = '#task-form input[aria-describedby="task-time-hint"]';
+
+async function withTasksContent(run) {
   const saved = Object.getOwnPropertyDescriptors(globalThis);
   const dom = new JSDOM('<div id="root"></div>', { url: 'https://example.test/tasks' });
   let root;
@@ -108,20 +113,7 @@ test('создание, редактирование и удаление отп�
       });
     };
     const submit = async () => { await React.act(async () => { container.querySelector('#task-form form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true })); }); };
-    await click('Редактировать');
-    await submit();
-    assert(calls.some(call => call.type === 'update'));
-    await click('+ Добавить задачу');
-    await fill('input[placeholder="Например, подготовить презентацию"]', 'Новая задача');
-    await fill('input[placeholder="Название предмета"]', 'История');
-    await fill('input[type="date"]', '2026-03-02');
-    await submit();
-    assert(calls.some(call => call.type === 'insert' && call.payload.user_id === 'user-a'));
-    const deleteButton = [...container.querySelectorAll('#task-server-task button')].find(element => element.textContent.trim() === 'Удалить');
-    assert(deleteButton);
-    await React.act(async () => { deleteButton.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); });
-    assert(calls.some(call => call.type === 'delete'));
-    assert(!container.querySelector('#task-server-task'));
+    await run({ container, window: dom.window, click, fill, submit });
   } finally {
     if (root) await React.act(async () => root.unmount());
     dom.window.close();
@@ -129,4 +121,60 @@ test('создание, редактирование и удаление отп�
       if (saved[name]) Object.defineProperty(globalThis, name, saved[name]); else delete globalThis[name];
     }
   }
+}
+
+test('создание, редактирование и удаление отправляются в Supabase', async () => {
+  await withTasksContent(async ({ container, window, click, fill, submit }) => {
+    await click('Редактировать');
+    await submit();
+    assert(calls.some(call => call.type === 'update'));
+    await click('+ Добавить задачу');
+    await fill(titleField, 'Новая задача');
+    await fill(subjectField, 'История');
+    await fill(deadlineField, '2026-03-02');
+    await submit();
+    assert(calls.some(call => call.type === 'insert' && call.payload.user_id === 'user-a'));
+    const deleteButton = [...container.querySelectorAll('#task-server-task button')].find(element => element.textContent.trim() === 'Удалить');
+    assert(deleteButton);
+    await React.act(async () => { deleteButton.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+    assert(calls.some(call => call.type === 'delete'));
+    assert(!container.querySelector('#task-server-task'));
+  });
+});
+
+test('новая задача с Л/Р показывает и сохраняет автооценку 120 минут', async () => {
+  const firstCall = calls.length;
+  await withTasksContent(async ({ container, click, fill, submit }) => {
+    await click('+ Добавить задачу');
+    await fill(titleField, 'Сделать Л/Р по физике');
+    await fill(subjectField, 'Физика');
+    await fill(deadlineField, '2026-03-02');
+    assert.equal(container.querySelector(estimateField).value, '120');
+
+    await submit();
+    const inserts = calls.slice(firstCall).filter(call => call.type === 'insert');
+    assert.deepEqual(inserts.map(({ payload }) => payload.estimated_minutes), [120]);
+  });
+});
+
+test('новая задача сохраняет ручную оценку 75 минут после переименования', async () => {
+  const firstCall = calls.length;
+  await withTasksContent(async ({ container, click, fill, submit }) => {
+    await click('+ Добавить задачу');
+    await fill(titleField, 'Сделать Л/Р по физике');
+    assert.equal(container.querySelector(estimateField).value, '120');
+
+    await fill(estimateField, '75');
+    await fill(titleField, 'Подготовить презентацию');
+    assert.equal(container.querySelector(estimateField).value, '75');
+
+    await fill(subjectField, 'Физика');
+    await fill(deadlineField, '2026-03-02');
+    await submit();
+    const inserts = calls.slice(firstCall).filter(call => call.type === 'insert');
+    assert.deepEqual(inserts.map(({ payload }) => ({
+      title: payload.title,
+      estimated_minutes: payload.estimated_minutes,
+    })), [{ title: 'Подготовить презентацию', estimated_minutes: 75 }]);
+  });
 });

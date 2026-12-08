@@ -44,6 +44,7 @@ const rules: EstimationRule[] = [
 /** Оценка по названию; из совпавших правил выбирается максимальная длительность. */
 export function estimateTaskMinutes(title: string): number {
   const normalized = title.normalize('NFC').toLowerCase().replace(/ё/g, 'е')
+    .replace(/(?<![\p{L}\p{N}])л\/р(?![\p{L}\p{N}])/gu, 'лр')
     .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   let minutes = 0;
   for (const rule of rules) {

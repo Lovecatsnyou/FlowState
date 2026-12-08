@@ -48,6 +48,8 @@ PGSERVICE=flowstate-local-restore pg_restore --dbname=service=flowstate-local-re
 
 Владелец подтвердил LUKS2/ext4 без swap, монтирование в `/mnt/flowstate-rehearsal` и контейнер `flowstate-rehearsal-db` с PostgreSQL 17.12, Unix-сокетом, `network=none`, `log-driver=none` и `restart=no`. Зашифрованный архив от 8 декабря 2026 года уже проверен владельцем по SHA-256 и наличию трёх таблиц с данными. Владелец подтвердил атомарное восстановление архива через `sudo`. Запуск без `sudo` остановился из-за доступа к Docker. После восстановления SQL-репетиция остановилась на счётчиках до миграций.
 
+Владелец затем согласовал агрегаты снимка и завершил репетицию на `4c5a6529d2e77d6a1626e8ef351e62d3bce54ead` командой `sudo python3 -B desktop/supabase/rehearsal/run.py --resume --tasks 20 --preferences 5`. Результат — `FLOW39_SQL_REHEARSAL_OK`, `rollback_verified: true`, `auth_postgrest_verified: false`. Подтверждены 20 задач и 5 строк доступности, все проверенные счётчики несовместимости, владельцев, сирот и повторов равны нулю. Этапы восстановления, сохранности и SQL-отката закрыты. Повторять этот прогон для приёмки Auth и PostgREST не требуется.
+
 Ознакомьтесь со [сценарием](../supabase/rehearsal/run.py) и [проверками SQL](../supabase/rehearsal/verify.sql). Используйте только доверенный архив, SHA-256 которого сверен владельцем. Запустите в локальном терминале из корня репозитория и введите пароль GPG в запросе терминала.
 
 ```bash

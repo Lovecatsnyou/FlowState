@@ -22,23 +22,27 @@ PG_RESTORE = "/usr/lib/postgresql/17/bin/pg_restore"
 DOCKER = ["docker", "--host", "unix:///var/run/docker.sock"]
 REQUIRED_TABLES = {("auth", "users"), ("public", "tasks"), ("public", "study_preferences")}
 SQL = Path(__file__).with_name("verify.sql")
+SOURCE_CHECK = SQL.with_name("verify_source.sql")
 ROLES = (
     "anon", "authenticated", "authenticator", "service_role", "supabase_admin",
     "supabase_auth_admin", "supabase_storage_admin", "dashboard_user", "supabase_read_only_user",
 )
-EMPTY_DATABASE = """
+ISOLATED_DATABASE = """
 SELECT current_database() = 'flowstate_rehearsal' AND current_user = 'postgres'
    AND inet_server_addr() IS NULL AND current_setting('listen_addresses') = ''
    AND current_setting('logging_collector') = 'off'
    AND current_setting('log_destination') = 'stderr'
    AND current_setting('server_version_num') = '170012'
-   AND NOT EXISTS (SELECT FROM pg_namespace
+   AND NOT EXISTS (SELECT FROM pg_tablespace WHERE spcname NOT IN ('pg_default', 'pg_global'));
+"""
+
+EMPTY_DATABASE = """
+SELECT NOT EXISTS (SELECT FROM pg_namespace
                    WHERE nspname NOT IN ('pg_catalog', 'pg_toast', 'information_schema', 'public'))
    AND NOT EXISTS (SELECT FROM pg_class WHERE relnamespace = 'public'::regnamespace)
    AND NOT EXISTS (SELECT FROM pg_proc WHERE pronamespace = 'public'::regnamespace)
    AND NOT EXISTS (SELECT FROM pg_type WHERE typnamespace = 'public'::regnamespace)
-   AND NOT EXISTS (SELECT FROM pg_extension WHERE extname <> 'plpgsql')
-   AND NOT EXISTS (SELECT FROM pg_tablespace WHERE spcname NOT IN ('pg_default', 'pg_global'));
+   AND NOT EXISTS (SELECT FROM pg_extension WHERE extname <> 'plpgsql');
 """
 
 
@@ -120,7 +124,9 @@ def restore_plan(contents):
 def verify_aggregates(counts, expected):
     for table, count in zip(("tasks", "study_preferences"), expected):
         item = counts[table]
-        require(item["total"] == count, "Число строк отличается от согласованных агрегатов снимка.")
+        require(item["total"] == count,
+                f"Число строк отличается от согласованных агрегатов снимка: "
+                f"{table}, ожидалось {count}, получено {item['total']}.")
         require(all(value == 0 for key, value in item.items() if key != "total"),
                 "Найдены несовместимые исходные записи.")
     require(counts["duplicate_task_ids"] == counts["duplicate_preferences_owners"] == 0,
@@ -132,13 +138,22 @@ def role_bootstrap():
         THEN CREATE ROLE {role} NOLOGIN NOINHERIT NOBYPASSRLS; END IF; END $$;""" for role in ROLES)
 
 
-def rehearsal_sql():
+def rehearsal_sql(expected):
     migrations = {
         "-- APPLY ACL": "security/0001_tasks_client_privileges.sql",
         "-- APPLY SYNC": "0001_sync_protocol_v1.sql",
         "-- APPLY PILOT": "0002_sync_pilot_access.sql",
     }
-    sql = SQL.read_text()
+    tasks, preferences = expected
+    sql = SQL.read_text().replace("-- VERIFY SOURCE", SOURCE_CHECK.read_text()).replace(
+        "-- VERIFY COUNTS",
+        f"""DO $$ BEGIN
+            IF (SELECT count(*) FROM public.tasks) <> {tasks}
+               OR (SELECT count(*) FROM public.study_preferences) <> {preferences} THEN
+                RAISE EXCEPTION 'Snapshot counts changed after read-only preflight';
+            END IF;
+        END $$;""",
+    )
     for marker, file in migrations.items():
         require(sql.count(marker) == 1, "В локальном SQL отсутствует единственная точка вставки миграции.")
         sql = sql.replace(marker, statements(SUPABASE / file))
@@ -168,12 +183,32 @@ class LocalRun:
                 "-v", "ON_ERROR_STOP=1", *flags, "-f", "-"]
         return self.run(args, phase, data=None if file else sql.encode(), source=file)
 
-    def verify_database(self, pgdata):
-        require(self.psql(EMPTY_DATABASE, "проверка пустой базы") == "t"
-                and self.psql("SHOW data_directory;", "проверка каталога сервера") == pgdata,
-                "Нужна пустая PostgreSQL 17.12 с Unix-сокетом и PGDATA на утверждённом bind mount.")
+    def execute(self, pgdata, expected, *, archive=None):
+        self.verify_database(pgdata, empty=archive is not None)
+        if archive is not None:
+            self.restore(archive)
+        return self.rehearse(expected)
 
-    def restore(self, archive, expected):
+    def verify_database(self, pgdata, *, empty):
+        require(self.psql(ISOLATED_DATABASE, "проверка изоляции базы") == "t"
+                and self.psql("SHOW data_directory;", "проверка каталога сервера") == pgdata,
+                "Требуется локальная PostgreSQL 17.12 с Unix-сокетом и PGDATA на утверждённом bind mount.")
+        if empty:
+            require(self.psql(EMPTY_DATABASE, "проверка пустой базы") == "t",
+                    "Для восстановления требуется пустая база. Используйте --resume для восстановленного снимка.")
+
+    def rehearse(self, expected):
+        self.psql("BEGIN READ ONLY; SET LOCAL statement_timeout = '10s';\n"
+                  + SOURCE_CHECK.read_text() + "\nCOMMIT;",
+                  "проверка исходной схемы, ACL, RLS и отсутствия миграций")
+        audit = (SUPABASE / "audit/production_aggregates.sql").read_text()
+        counts = json.loads(self.psql(audit, "сверка обезличенных агрегатов"))
+        verify_aggregates(counts, expected)
+        result = self.psql(rehearsal_sql(expected), "миграции, синтетические проверки и откат")
+        require(result.splitlines()[-1:] == ["FLOW39_SQL_REHEARSAL_OK"], "Итоговый SQL-маркер отсутствует.")
+        return counts
+
+    def restore(self, archive):
         dump, toc, rendered = (self.path / name for name in ("archive.dump", "restore.list", "restore.sql"))
         home = self.path / "gnupg"
         home.mkdir(mode=0o700)
@@ -192,39 +227,48 @@ class LocalRun:
             self.run([PG_RESTORE, "--use-list", toc, "--file", rendered, dump], "подготовка SQL")
             with rendered.open("rb") as file:
                 self.psql("", "атомарное восстановление", file=file, atomic=True)
-            audit = (SUPABASE / "audit/production_aggregates.sql").read_text()
-            counts = json.loads(self.psql(audit, "сверка обезличенных агрегатов"))
-            verify_aggregates(counts, expected)
-            result = self.psql(rehearsal_sql(), "миграции, синтетические проверки и откат")
-            require(result.splitlines()[-1:] == ["FLOW39_SQL_REHEARSAL_OK"], "Итоговый SQL-маркер отсутствует.")
-            return counts
         finally:
             dump.unlink(missing_ok=True)
             rendered.unlink(missing_ok=True)
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("archive", type=Path, help="Локальный проверенный .dump.gpg")
-    parser.add_argument("--tasks", type=int, default=21)
-    parser.add_argument("--preferences", type=int, default=5)
-    options = parser.parse_args()
+    parser.add_argument("archive", nargs="?", type=Path, help="Локальный проверенный .dump.gpg")
+    parser.add_argument("--resume", action="store_true", help="Проверить восстановленный снимок без GPG и pg_restore")
+    parser.add_argument("--tasks", type=int)
+    parser.add_argument("--preferences", type=int)
+    options = parser.parse_args(argv)
+    if options.resume == (options.archive is not None):
+        parser.error("Укажите либо архив, либо --resume.")
+    if options.resume and (options.tasks is None or options.preferences is None):
+        parser.error("Для --resume укажите оба согласованных счётчика: --tasks и --preferences.")
+    options.tasks = 21 if options.tasks is None else options.tasks
+    options.preferences = 5 if options.preferences is None else options.preferences
+    if options.tasks < 0 or options.preferences < 0:
+        parser.error("Ожидаемые счётчики должны быть неотрицательными.")
+    return options
+
+
+def main():
+    options = parse_args()
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     os.umask(0o077)
     try:
-        require(" 17." in probe(PG_RESTORE, "--version"), "Требуется установленный pg_restore 17.")
         verify_vault()
         container_id, pgdata = verify_container()
-        require(options.archive.is_file() and options.archive.name.endswith(".dump.gpg"),
-                "Укажите проверенный локальный архив .dump.gpg.")
+        archive = None
+        if not options.resume:
+            require(" 17." in probe(PG_RESTORE, "--version"), "Требуется установленный pg_restore 17.")
+            require(options.archive.is_file() and options.archive.name.endswith(".dump.gpg"),
+                    "Укажите проверенный локальный архив .dump.gpg.")
+            archive = options.archive.resolve()
         work = Path(tempfile.mkdtemp(prefix="flow39-", dir=VAULT))
         os.environ["TMPDIR"] = str(work)
-        archive = options.archive.resolve()
         os.chdir(work)
         print(f"Закрытый каталог репетиции: {work}", flush=True)
         run = LocalRun(work, container_id)
-        run.verify_database(pgdata)
-        counts = run.restore(archive, (options.tasks, options.preferences))
+        counts = run.execute(pgdata, (options.tasks, options.preferences), archive=archive)
         print(json.dumps({"result": "FLOW39_SQL_REHEARSAL_OK", "aggregates": counts,
                           "rollback_verified": True, "auth_postgrest_verified": False}, ensure_ascii=False))
     except RehearsalError as err:

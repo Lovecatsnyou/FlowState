@@ -1,5 +1,7 @@
 """Test the restore plan and SQL runner on a synthetic archive in a private local PostgreSQL."""
 import copy
+from contextlib import redirect_stderr
+import io
 import importlib.util
 import json
 from pathlib import Path
@@ -25,6 +27,18 @@ def expect_stop(operation):
 
 
 def check_guards():
+    opts = runner.parse_args(["--resume", "--tasks", "20", "--preferences", "5"])
+    assert opts.resume and opts.archive is None and (opts.tasks, opts.preferences) == (20, 5)
+    for args in (["--resume"], ["--resume", "--tasks", "20"], ["--resume", "--tasks", "-1", "--preferences", "5"],
+                 ["archive.dump.gpg", "--resume", "--tasks", "20", "--preferences", "5"]):
+        with redirect_stderr(io.StringIO()):
+            try:
+                runner.parse_args(args)
+            except SystemExit as err:
+                assert err.code == 2
+            else:
+                raise AssertionError("Unsafe options were accepted")
+    assert runner.parse_args(["archive.dump.gpg"]).tasks == 21
     container = {
         "Name": "/" + runner.CONTAINER, "State": {"Running": True, "Paused": False},
         "HostConfig": {"NetworkMode": "none", "LogConfig": {"Type": "none"}, "RestartPolicy": {"Name": "no"}},
@@ -76,9 +90,10 @@ def test_archive(bindir, root):
     toc.write_text(plan)
     call("pg_restore", "--use-list", toc, "--file", rendered, archive)
     call("createdb", *socket, runner.DATABASE)
-    assert psql(runner.EMPTY_DATABASE) == "f"
+    assert psql(runner.ISOLATED_DATABASE) == "f"
     expected_guard = "t" if psql("SHOW server_version_num;") == "170012" else "f"
-    assert psql(runner.EMPTY_DATABASE, runner.DATABASE) == expected_guard
+    assert psql(runner.ISOLATED_DATABASE, runner.DATABASE) == expected_guard
+    assert psql(runner.EMPTY_DATABASE, runner.DATABASE) == "t"
     call("psql", *socket, "-d", runner.DATABASE, "-Xq", "-v", "ON_ERROR_STOP=1", "-1", "-f", rendered)
     assert psql(runner.EMPTY_DATABASE, runner.DATABASE) == "f"
     audit = (SUPABASE / "audit/production_aggregates.sql").read_text()
@@ -87,7 +102,7 @@ def test_archive(bindir, root):
     counts = json.loads(psql(audit, runner.DATABASE))
     runner.verify_aggregates(counts, (2, 1))
     expect_stop(lambda: runner.verify_aggregates(counts, (21, 5)))
-    script = runner.rehearsal_sql()
+    script = runner.rehearsal_sql((2, 1))
     try:
         psql(script.replace("SAVEPOINT synthetic_checks;", "SELECT 1 / 0;"), runner.DATABASE)
     except RuntimeError as err:
@@ -95,9 +110,51 @@ def test_archive(bindir, root):
     else:
         raise AssertionError("Expected failed rehearsal after applying migrations")
     assert psql("SELECT to_regnamespace('flowstate_sync') IS NULL;", runner.DATABASE) == "t"
-    assert psql(script, runner.DATABASE) == "FLOW39_SQL_REHEARSAL_OK"
+    class FixtureRun(runner.LocalRun):
+        def psql(self, sql, phase):
+            try:
+                return psql(sql, runner.DATABASE)
+            except RuntimeError as err:
+                raise runner.RehearsalError(phase) from err
+
+        def restore(self, archive):
+            raise AssertionError("Resume must never open an archive")
+
+    fixture = FixtureRun(root, "synthetic")
+    pgdata = psql("SHOW data_directory;", runner.DATABASE)
+    if expected_guard == "t":
+        expect_stop(lambda: fixture.execute(str(root / "wrong-pgdata"), (2, 1)))
+        expect_stop(lambda: fixture.execute(pgdata, (2, 1), archive=archive))
+        execute = lambda expected: fixture.execute(pgdata, expected)
+    else:
+        expect_stop(lambda: fixture.execute(pgdata, (2, 1)))
+        execute = fixture.rehearse
+
+    expect_stop(lambda: execute((21, 5)))
+    try:
+        psql(runner.rehearsal_sql((21, 5)), runner.DATABASE)
+    except RuntimeError as err:
+        assert "Snapshot counts changed after read-only preflight" in str(err)
+    else:
+        raise AssertionError("The in-transaction count guard accepted a mismatch")
+    assert psql("SELECT to_regnamespace('flowstate_sync') IS NULL;", runner.DATABASE) == "t"
+    for drift, revert in (
+        ("CREATE SCHEMA flowstate_sync;", "DROP SCHEMA flowstate_sync;"),
+        ("ALTER TABLE public.tasks DISABLE ROW LEVEL SECURITY;", "ALTER TABLE public.tasks ENABLE ROW LEVEL SECURITY;"),
+        ("REVOKE TRUNCATE ON public.tasks FROM anon, PUBLIC;", "GRANT TRUNCATE ON public.tasks TO anon, PUBLIC;"),
+    ):
+        psql(drift, runner.DATABASE)
+        expect_stop(lambda: execute((2, 1)))
+        psql(revert, runner.DATABASE)
+
+    assert execute((2, 1)) == counts
     assert json.loads(psql(audit, runner.DATABASE)) == counts
-    print("Synthetic restore, aggregate validation, ACL, dual-user Web CRUD and RLS, pilot, backfill, replay, RPC revoke and full rollback.")
+    reconciliation = (SUPABASE / "audit/production_snapshot_counts.sql").read_text()
+    report = json.loads(psql(reconciliation, runner.DATABASE))
+    assert set(report) == {"observed_at_utc", "tasks", "study_preferences"}
+    assert report["tasks"] == 2 and report["study_preferences"] == 1
+    print("Synthetic restore and resume: archive skipped, counts enforced, schema/ACL/RLS drift refused, "
+          "dual-user Web CRUD, pilot, backfill, replay, RPC revoke and rollback.")
 
 
 def main():

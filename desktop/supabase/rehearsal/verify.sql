@@ -3,27 +3,6 @@
 SET statement_timeout = '45s';
 SET TIME ZONE 'UTC';
 
-DO $$
-BEGIN
-    IF to_regnamespace('flowstate_sync') IS NOT NULL
-       OR to_regprocedure('public.flowstate_sync_push_v1(jsonb)') IS NOT NULL
-       OR to_regprocedure('public.flowstate_sync_pull_v1(integer,bigint,integer)') IS NOT NULL
-       OR to_regprocedure('auth.uid()') IS NULL
-       OR NOT EXISTS (
-           SELECT FROM pg_trigger WHERE tgrelid = 'public.study_preferences'::regclass
-             AND tgname = 'study_preferences_updated_at' AND tgenabled IN ('O', 'A')
-       )
-       OR (SELECT count(*) FROM pg_class WHERE oid IN ('public.tasks'::regclass,
-          'public.study_preferences'::regclass) AND relrowsecurity
-          AND pg_get_userbyid(relowner) = 'postgres') <> 2
-       OR (SELECT count(*) FROM pg_constraint WHERE contype = 'f' AND convalidated
-           AND confrelid = 'auth.users'::regclass AND confdeltype = 'c'
-           AND conrelid IN ('public.tasks'::regclass, 'public.study_preferences'::regclass)) <> 2 THEN
-        RAISE EXCEPTION 'Restored schema, owners, RLS, trigger or foreign keys differ from the audited structure';
-    END IF;
-END;
-$$;
-
 CREATE FUNCTION pg_temp.snapshot() RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = pg_catalog AS $$
   SELECT jsonb_build_array(
@@ -42,6 +21,10 @@ SELECT pg_temp.snapshot() AS rows,
         WHERE attrelid = 'public.tasks'::regclass AND attnum > 0) AS column_acl;
 
 BEGIN;
+SET LOCAL lock_timeout = '5s';
+LOCK TABLE public.tasks, public.study_preferences, auth.users IN SHARE ROW EXCLUSIVE MODE;
+-- VERIFY SOURCE
+-- VERIFY COUNTS
 -- APPLY ACL
 -- APPLY SYNC
 -- APPLY PILOT

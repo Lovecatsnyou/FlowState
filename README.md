@@ -127,7 +127,7 @@ git clone https://github.com/Lovecatsnyou/FlowState.git
 
 ### 2. Подключите учебный Supabase
 
-Для входа и работы с данными нужна подготовленная учебная среда Supabase. В ней должны быть настроены вход по электронной почте и паролю, таблицы `tasks` и `study_preferences` и права доступа к ним. Попросите у преподавателя параметры проекта и данные тестового аккаунта. В репозитории есть [миграция для `study_preferences`](supabase/migrations/flow19_study_preferences_manual.sql).
+Для входа и работы с данными нужна подготовленная учебная среда Supabase. В ней должны быть настроены вход по электронной почте и паролю, таблицы `tasks` и `study_preferences` и права доступа к ним. Запросите у бэкенд-разработчика команды публичный URL проекта Supabase, публичный ключ и доступ к тестовой учётной записи. В репозитории есть [миграция для `study_preferences`](supabase/migrations/flow19_study_preferences_manual.sql).
 
 Если у вас есть доступ к учебному проекту, откройте в панели Supabase окно **Connect**. Скопируйте оттуда **Project URL** и **Publishable key**. Публичный ключ также доступен в **Settings → API Keys**. [Где найти ключи Supabase](https://supabase.com/docs/guides/getting-started/api-keys).
 

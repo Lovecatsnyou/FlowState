@@ -14,8 +14,12 @@ def statements(migration: Path) -> str:
     return "\n".join(lines[start + 1 : end]).strip()
 
 
-if __name__ == "__main__":
+def render_pilot() -> str:
     directory = Path(__file__).resolve().parent
     migrations = ["0001_sync_protocol_v1.sql", "0002_sync_pilot_access.sql"]
     bodies = [f"-- {name}\n{statements(directory / name)}" for name in migrations]
-    print("\n\n".join(["BEGIN;", *bodies, "COMMIT;"]))
+    return "\n\n".join(["BEGIN;", *bodies, "COMMIT;"]) + "\n"
+
+
+if __name__ == "__main__":
+    print(render_pilot(), end="")

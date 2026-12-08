@@ -53,3 +53,31 @@ cargo test --manifest-path desktop/src-tauri/Cargo.toml --locked \
 - `protocol.py` проверил RLS, web-операции через PostgREST, недоступность приватного журнала, повтор RPC, устаревшие правки, tombstone и несовместимую legacy-запись. Отдельные конкурентные транзакции дали две последовательные страницы Pull. Задача из sync RPC появилась в веб-интерфейсе, а запись из штатной веб-формы появилась в журнале Pull.
 - Тест Rust прошёл на двух локальных устройствах одного аккаунта и отдельном устройстве второго. Проверены очередь в офлайне, повтор потерянного Push, точный остаток очереди при выходе, отдельный профиль, независимые правки, конфликт одного поля, решение конфликта, доступность, удаление, восстановление из Secret Service, auth lease и сбой отзыва токена при сетевом выходе. После входящего Pull не создаётся повторная Outbox-запись. Для воспроизведения отказа logout прокси читает одноразовый маркер `drop-next-logout`.
 - Обновление React после получения входящих данных и обнаружения смены ревизии также проверено компонентными сценариями с IPC-моками. Системные хранилища Windows и macOS проверяются на установленных пакетах отдельно.
+
+## Проверки FLOW-39
+
+- На PostgreSQL 18 в частном временном кластере без TCP пройдены четыре группы проверок. Покрыты атомарность двух миграций, Backfill, ограничение пилота, запрет прямого доступа к журналу, видимость Push через Web RLS, tombstone, повтор запроса, отзыв RPC и каскад. Внешние Auth и PostgREST в этом прогоне заменены моделью SQL-ролей. Ранее сквозные Auth, PostgREST и Web были проверены в FLOW-37. [Скрипт](../supabase/tests/pilot.py).
+- Локально прошли 85 обычных Rust-тестов, четыре сценария при стандартном прогоне пропущены: два процессных сценария вызываются тестами-родителями, один требует внешнего изолированного Auth, один — GNOME Keyring. Отдельно тест GNOME Keyring прошёл. В Vitest прошли 85 проверок, включая четыре проверки режима и метаданных упаковки. Также пройдены сборка фронтенда, `cargo fmt --check`, `cargo check --locked` и Clippy. Для `test` и `production` выполнена компиляция с вымышленными параметрами. В `production` проверен отказ для secret key и URL с путём.
+- На Debian 13 проверены реальная временная связка GNOME Keyring, заблокированная коллекция и завершение запроса пароля с признаком отмены. Тест использовал частный D-Bus без дисплея: системный prompter завершился без показа окна. Временная SQLite сохранила активный профиль и позволила читать задачу. Auth сообщил `StorageUnavailable` и не начал ротацию токена. Сценарий нажатия «Отмена» в графическом диалоге остаётся отдельной ручной проверкой.
+- Репетиция на восстановленном production, Web ↔ Desktop на этой копии, сценарии реальных пилотных аккаунтов и измерения production пока недоступны. [Контрольная точка](PRODUCTION_CLOUD_INTEGRATION.md).
+
+SQL-регрессия запускается из корня: `python3 desktop/supabase/tests/pilot.py`. Требуются локальные `pg_config`, `initdb`, `pg_ctl` и `psql`. Кластер создаётся, останавливается и очищается самим тестом.
+
+Для теста GNOME Keyring запустите в `desktop/src-tauri` на Linux с GNOME Keyring, `gdbus`, `dbus-run-session` и Rust. Следующий сценарий создаёт отдельную связку с паролем фикстуры. Каталоги и D-Bus с пользовательской связкой остаются вне теста.
+
+```bash
+(
+  set -eu
+  scratch=$(mktemp -d)
+  mkdir -m 700 "$scratch"/{runtime,data,config,cache}
+  export XDG_RUNTIME_DIR="$scratch/runtime" XDG_DATA_HOME="$scratch/data"
+  export XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache"
+  export FLOWSTATE_TEST_KEYRING_DIR="$XDG_DATA_HOME"
+  touch "$XDG_DATA_HOME/.flowstate-disposable-keyring"
+  unset GNOME_KEYRING_CONTROL SSH_AUTH_SOCK DISPLAY WAYLAND_DISPLAY
+  dbus-run-session -- bash -eu -c '
+    printf %s fixture-keyring-pass | gnome-keyring-daemon --unlock --components=secrets > "$XDG_RUNTIME_DIR/daemon.log"
+    timeout 45s cargo test --locked unavailable_locked_keyring_keeps_local_profile_and_tasks -- --ignored
+  '
+)
+```

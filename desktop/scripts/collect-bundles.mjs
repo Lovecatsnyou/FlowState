@@ -14,7 +14,7 @@ const { identifier } = JSON.parse(
 );
 const { TARGET, GITHUB_SHA, RUNNER_TEMP, GITHUB_OUTPUT, CARGO_TARGET_DIR } = process.env;
 const cloudMode = process.env.FLOWSTATE_PACKAGED_CLOUD_MODE ?? 'developer';
-if (!['offline', 'test', 'developer'].includes(cloudMode)) throw new Error('Unsupported cloud mode');
+if (!['offline', 'test', 'production', 'developer'].includes(cloudMode)) throw new Error('Unsupported cloud mode');
 const platforms = {
   'x86_64-unknown-linux-gnu': {
     os: 'linux',
@@ -46,7 +46,8 @@ if (!/^\d+\.\d+\.\d+(?:-[\da-z.-]+)?$/i.test(version)) {
 }
 
 const { os, arch, bundles } = platforms[TARGET];
-const name = `FlowState-${version}-${os}-${arch}-${GITHUB_SHA}`;
+const productionSuffix = cloudMode === 'production' ? '-production' : '';
+const name = `FlowState-${version}-${os}-${arch}-${GITHUB_SHA}${productionSuffix}`;
 const output = await mkdtemp(resolve(RUNNER_TEMP, `${name}-`));
 // fileURLToPath keeps the drive letter and decodes checkout paths on Windows.
 const bundleRoot = resolve(

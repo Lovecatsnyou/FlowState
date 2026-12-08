@@ -2,11 +2,11 @@
 
 ## Описание проекта
 
-**FlowState** — веб-приложение для студентов, предназначенное для планирования учебного процесса, управления задачами и контроля дедлайнов.
+**FlowState** помогает студентам планировать учёбу, управлять задачами и следить за дедлайнами. В проекте есть веб-приложение и отдельное приложение для компьютера.
 
 Приложение позволяет создавать учебные задачи, устанавливать сроки их выполнения, отслеживать учебную нагрузку и формировать рекомендуемый план занятий с учётом доступного времени по дням недели.
 
-## Функциональные возможности
+## Возможности веб-приложения
 
 ### Управление задачами
 
@@ -59,7 +59,7 @@
 | Tailwind CSS 4 | Стилизация интерфейса |
 | Supabase | База данных и авторизация |
 | ESLint 9 | Проверка качества кода |
-| Node.js 26 | Среда выполнения |
+| Node.js 22 | Среда выполнения |
 | Node.js Test Runner | Запуск автоматизированных тестов |
 
 ## Архитектура проекта
@@ -109,55 +109,91 @@ FlowState/
 └── .gitignore               # Исключения Git
 ```
 
-## Требования к системе
+## Веб-версия
 
-Для установки и запуска проекта необходимы:
+Инструкция ниже подходит для **Windows, Linux и macOS**. Версия веб-приложения — **0.1.0** по корневому [package.json](package.json).
 
-- Node.js версии 26.
-- npm.
-- Современный веб-браузер.
-- Настроенный проект Supabase.
+### 1. Откройте проект
 
-## Установка и запуск
+Установите Node.js **22** с npm, VS Code и современный браузер. Версия Node.js указана в файле [.node-version](.node-version).
 
-### 1. Настройка переменных окружения
+На новом компьютере установите Git. Откройте терминал в папке, куда хотите скачать проект, и выполните команду:
 
-В корневой папке проекта, рядом с `package.json`, необходимо создать файл `.env.local`.
+```bash
+git clone https://github.com/Lovecatsnyou/FlowState.git
+```
 
-Добавить в него параметры подключения к Supabase:
+В VS Code выберите **Файл → Открыть папку** и откройте скачанную папку `FlowState`. Если проект уже скачан, откройте существующую папку с `README.md` и `package.json`. Затем выберите **Терминал → Создать терминал**. Все команды для веб-версии выполняйте из корня проекта.
+
+### 2. Подключите учебный Supabase
+
+Для входа и работы с данными нужна подготовленная учебная среда Supabase. В ней должны быть настроены вход по электронной почте и паролю, таблицы `tasks` и `study_preferences` и права доступа к ним. Попросите у преподавателя параметры проекта и данные тестового аккаунта. В репозитории есть [миграция для `study_preferences`](supabase/migrations/flow19_study_preferences_manual.sql).
+
+Если у вас есть доступ к учебному проекту, откройте в панели Supabase окно **Connect**. Скопируйте оттуда **Project URL** и **Publishable key**. Публичный ключ также доступен в **Settings → API Keys**. [Где найти ключи Supabase](https://supabase.com/docs/guides/getting-started/api-keys).
+
+В корне FlowState, рядом с `package.json`, создайте файл `.env.local` и замените заглушки своими значениями.
 
 ```env
-NEXT_PUBLIC_SUPABASE_URL=https://vmrraxukhbhqbhffjazz.supabase.co
-NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_XaRkHh2_I27OSvWx1M5WoA_ikYlwPsu
+NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_your_key
 ```
 
-Значения необходимо получить из настроек проекта Supabase.
-
-### 2. Установка зависимостей
-
-В терминале VS Code выполнить команду:
+### 3. Установите зависимости и запустите сервер
 
 ```bash
-npm install
-```
-
-### 3. Запуск приложения
-
-```bash
+npm ci
 npm run dev
 ```
 
-### 4. Открытие приложения
+В Windows PowerShell, если запуск `npm.ps1` заблокирован, используйте `npm.cmd` вместо `npm` в командах для веб-версии и Desktop.
 
-После запуска перейти в браузере по адресу:
+### 4. Проверьте вход и остановите сервер
 
-```text
-http://localhost:3000
+1. Откройте в браузере `http://localhost:3000/login`. Если Next.js указал другой порт в терминале, подставьте его.
+2. Введите почту и пароль тестового аккаунта и нажмите **Войти**. После успешного входа откроется панель **Dashboard** (`/dashboard`).
+3. Чтобы остановить сервер, нажмите **Ctrl+C** в терминале, где выполняется `npm run dev`.
+
+## FlowState Desktop
+
+В ветке main версия Desktop указана как 0.1.0. Сборка Preview зафиксирована тегом [desktop-v0.1.0](https://github.com/Lovecatsnyou/FlowState/tree/desktop-v0.1.0). Версия 1.0.0-rc.1 — кандидат для внутреннего тестирования, зафиксированный тегом [desktop-v1.0.0-rc.1](https://github.com/Lovecatsnyou/FlowState/tree/desktop-v1.0.0-rc.1). [Документация текущих исходников](desktop/README.md), [заметки о кандидате](https://github.com/Lovecatsnyou/FlowState/blob/desktop-v1.0.0-rc.1/desktop/docs/RELEASE_NOTES.md).
+
+### Готовые пакеты
+
+Если у вас есть доступ к сборке **Desktop Build** для `1.0.0-rc.1`, скачайте архив для своей ОС и архитектуры из раздела **Artifacts**. Распакуйте его и проверьте контрольную сумму по `SHA256SUMS`.
+
+| Платформа | Пакеты кандидата 1.0.0-rc.1 |
+| --- | --- |
+| Windows x64 | MSI (`.msi`) или NSIS (`-setup.exe`) |
+| Linux x64 | DEB для Debian и Ubuntu, RPM для совместимых дистрибутивов, например Fedora, или AppImage при наличии поддержки FUSE |
+| macOS | DMG или ZIP с приложением для Intel или Apple Silicon |
+
+Для проверки кандидата на Windows используйте Windows 11 x64 с Microsoft Edge WebView2 Runtime. Запустите `.msi` или `-setup.exe`, пройдите шаги мастера установки и откройте FlowState из меню «Пуск». Стандартная сборка работает без интернета после установки. [Инструкция по установке, проверке и обновлению на всех трёх ОС](https://github.com/Lovecatsnyou/FlowState/blob/desktop-v1.0.0-rc.1/desktop/docs/INSTALLATION.md).
+
+Чтобы завершить работу с установленным приложением, закройте его окно.
+
+### Запуск из исходников
+
+Для всех трёх ОС установите Node.js 22.12 или более новую версию в ветке 22 с npm и стабильный Rust 1.92 или новее с Cargo.
+
+- **Windows** — Microsoft Edge WebView2 Runtime, Rust для MSVC и Microsoft C++ Build Tools с компонентом «Разработка классических приложений на C++».
+- **Linux** — WebKitGTK 4.1, GTK 3, C-компилятор, `pkg-config` и другие системные пакеты для вашего дистрибутива.
+- **macOS** — Xcode Command Line Tools (`xcode-select --install`) или Xcode.
+
+Команды установки системных зависимостей приведены в [документации Tauri](https://v2.tauri.app/start/prerequisites/).
+
+Для запуска кандидата откройте исходники с тегом `desktop-v1.0.0-rc.1`. Из корня выбранной копии репозитория выполните команды ниже. [Инструкция по запуску кандидата из исходников](https://github.com/Lovecatsnyou/FlowState/blob/desktop-v1.0.0-rc.1/desktop/README.md).
+
+```bash
+cd desktop
+npm ci
+npm run tauri dev
 ```
 
-Для остановки локального сервера используется сочетание клавиш `Ctrl + C` в терминале.
+Чтобы остановить tauri dev, нажмите Ctrl+C в том же терминале.
 
-**Примечание:** для работы приложения необходимо настроить Supabase и создать необходимые таблицы базы данных. Миграция для `study_preferences` находится в папке `supabase/migrations/`.
+### Данные и обновление
+
+База SQLite создаётся при первом запуске. Её путь в Windows — `%LOCALAPPDATA%\io.github.lovecatsnyou.flowstate\storage\flowstate.sqlite3`. Перед обновлением полностью закройте FlowState и скопируйте весь каталог данных в другое место. В Windows это `%LOCALAPPDATA%\io.github.lovecatsnyou.flowstate`. [Пути к SQLite в Windows, Linux и macOS](https://github.com/Lovecatsnyou/FlowState/blob/desktop-v1.0.0-rc.1/desktop/docs/DATABASE.md#расположение-файла), [резервная копия и восстановление для кандидата](https://github.com/Lovecatsnyou/FlowState/blob/desktop-v1.0.0-rc.1/desktop/docs/INSTALLATION.md#резервная-копия-и-восстановление-sqlite).
 
 ## Тестирование
 

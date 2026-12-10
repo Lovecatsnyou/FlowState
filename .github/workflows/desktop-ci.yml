@@ -82,6 +82,10 @@ jobs:
         working-directory: desktop
         run: npm run build
 
+      - name: Lint Desktop TypeScript
+        working-directory: desktop
+        run: npm run lint
+
       - name: Run frontend tests
         working-directory: desktop
         # Browser-like component tests compete for CPU on hosted runners.

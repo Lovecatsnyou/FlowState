@@ -20,6 +20,8 @@ on:
       - 'lib/**'
       - '.github/actions/desktop-setup/**'
       - '.github/workflows/desktop-build.yml'
+    tags:
+      - desktop-v1.0.0-rc.2
   workflow_dispatch:
     inputs:
       cloud_mode:
@@ -145,6 +147,26 @@ jobs:
           FLOWSTATE_PACKAGED_CLOUD_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.cloud_mode == 'test' && 'test' || 'offline' }}
         run: node scripts/collect-bundles.mjs
 
+      - name: Test RPM installation, upgrade and removal on Fedora
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          PACKAGE_DIR: ${{ steps.artifact.outputs.path }}
+        run: |
+          set -euo pipefail
+          previous_dir=$(mktemp -d "$RUNNER_TEMP/desktop-rc1.XXXXXXXX")
+          previous_rpm=FlowState-1.0.0-rc.1-1.x86_64.rpm
+          curl --fail --location --retry 3 -o "$previous_dir/rc1.zip" \
+            https://github.com/Lovecatsnyou/FlowState/releases/download/desktop-v1.0.0-rc.1/FlowState-1.0.0-rc.1-Linux-x64.zip
+          unzip -j "$previous_dir/rc1.zip" "$previous_rpm" -d "$previous_dir"
+          (cd "$previous_dir" && echo "e73e3e5e8eaf37c523c9eeb1fac5a56e6558033f7c1e198a7c8a9e92c9862c9b  $previous_rpm" | sha256sum --check)
+          (cd "$PACKAGE_DIR" && sha256sum --check SHA256SUMS)
+          version=$(node -p 'require("./desktop/package.json").version')
+          docker run --rm -v "$GITHUB_WORKSPACE/desktop:/desktop:ro" \
+            -v "$previous_dir:/previous:ro" -v "$PACKAGE_DIR:/candidate:ro" fedora:45 \
+            bash -euc 'dnf -y install sqlite desktop-file-utils
+            bash /desktop/scripts/fedora-rpm-smoke.sh "/previous/$1" /candidate/*.rpm "$2"' -- "$previous_rpm" "$version"
+
       - name: Report Windows package signatures
         if: runner.os == 'Windows'
         shell: pwsh
@@ -177,3 +199,48 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
+
+  prerelease:
+    if: always() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/tags/desktop-v1.0.0-rc.2'
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/desktop-packages
+
+      - name: Verify and stage release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor HEAD origin/develop/desktop
+          version=$(node -p 'require("./desktop/package.json").version')
+          test "$GITHUB_REF_NAME" = "desktop-v$version"
+          python3 desktop/scripts/stage-release.py "$RUNNER_TEMP/desktop-packages" \
+            "$RUNNER_TEMP/desktop-release" "$GITHUB_SHA" "$version"
+          (cd "$RUNNER_TEMP/desktop-release" && sha256sum --check SHA256SUMS)
+
+      - name: Publish and verify the pre-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/desktop-release/* \
+            --verify-tag --prerelease --title "FlowState Desktop ${GITHUB_REF_NAME#desktop-}" \
+            --notes-file desktop/docs/RELEASE_NOTES.md
+          verified=$(mktemp -d "$RUNNER_TEMP/published.XXXXXXXX")
+          gh release download "$GITHUB_REF_NAME" --dir "$verified"
+          cmp "$RUNNER_TEMP/desktop-release/SHA256SUMS" "$verified/SHA256SUMS"
+          (cd "$verified" && sha256sum --check SHA256SUMS)
+          gh release view "$GITHUB_REF_NAME" --json isDraft,isPrerelease,url \
+            --jq 'select(.isPrerelease and (.isDraft | not)) | .url' | grep -Fx \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME"

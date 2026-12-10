@@ -380,6 +380,8 @@ fn waiting_instance_observes_signout_and_never_restores_the_old_account() {
     let mut first = service(path, &api, &vault);
     first.authenticate(credentials(), false).unwrap();
     let account = first.choose_profile(true).unwrap();
+    // Model a descriptor duplicated while a child process is being launched.
+    let inherited_descriptor = first.lease.as_ref().unwrap().try_clone().unwrap();
     let account_id = profiles::context(path).unwrap().profile.active_id;
     let connection = database::open_existing(path).unwrap();
     connection
@@ -427,6 +429,7 @@ fn waiting_instance_observes_signout_and_never_restores_the_old_account() {
         "the previous vault entry survived"
     );
     let recovered = second.refresh().unwrap();
+    drop(inherited_descriptor);
     assert_eq!(recovered.phase, Phase::Guest);
     assert_eq!(recovered.profile_revision, guest.profile_revision);
     assert_eq!(*api.rotate_count.lock().unwrap(), 0);

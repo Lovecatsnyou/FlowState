@@ -150,7 +150,7 @@ impl Drop for Auth {
 
 enum PackagedCloud {
     Offline,
-    Test {
+    Embedded {
         url: &'static str,
         key: &'static str,
     },
@@ -160,11 +160,12 @@ enum PackagedCloud {
 fn packaged_configuration() -> PackagedCloud {
     match env!("FLOWSTATE_COMPILED_CLOUD_MODE") {
         "offline" => PackagedCloud::Offline,
-        "test" => PackagedCloud::Test {
+        "test" | "production" => PackagedCloud::Embedded {
             url: env!("FLOWSTATE_COMPILED_SUPABASE_URL"),
             key: env!("FLOWSTATE_COMPILED_SUPABASE_KEY"),
         },
-        _ => PackagedCloud::Developer,
+        "developer" => PackagedCloud::Developer,
+        _ => PackagedCloud::Offline,
     }
 }
 
@@ -190,7 +191,7 @@ impl Auth {
     pub(crate) fn new(path: PathBuf) -> Self {
         let (url, key) = match packaged_configuration() {
             PackagedCloud::Offline => (None, None),
-            PackagedCloud::Test { url, key } => (Some(url.into()), Some(key.into())),
+            PackagedCloud::Embedded { url, key } => (Some(url.into()), Some(key.into())),
             PackagedCloud::Developer => (
                 env::var("FLOWSTATE_SUPABASE_URL").ok(),
                 env::var("FLOWSTATE_SUPABASE_PUBLIC_KEY").ok(),

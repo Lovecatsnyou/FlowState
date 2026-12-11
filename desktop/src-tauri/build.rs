@@ -4,11 +4,21 @@ mod cloud_config;
 use std::env;
 
 const MODE: &str = "FLOWSTATE_PACKAGED_CLOUD_MODE";
-const URL: &str = "FLOWSTATE_TEST_SUPABASE_URL";
-const KEY: &str = "FLOWSTATE_TEST_SUPABASE_PUBLIC_KEY";
+const TEST_PROJECT: [&str; 2] = [
+    "FLOWSTATE_TEST_SUPABASE_URL",
+    "FLOWSTATE_TEST_SUPABASE_PUBLIC_KEY",
+];
+const PRODUCTION_PROJECT: [&str; 2] = [
+    "FLOWSTATE_PRODUCTION_SUPABASE_URL",
+    "FLOWSTATE_PRODUCTION_SUPABASE_PUBLIC_KEY",
+];
 
 fn configure_cloud() {
-    for name in [MODE, URL, KEY] {
+    for name in [MODE]
+        .into_iter()
+        .chain(TEST_PROJECT)
+        .chain(PRODUCTION_PROJECT)
+    {
         println!("cargo:rerun-if-env-changed={name}");
     }
     let mode = match env::var(MODE) {
@@ -18,19 +28,21 @@ fn configure_cloud() {
     };
     let (url, key) = match mode.as_str() {
         "developer" | "offline" => (String::new(), String::new()),
-        "test" => {
-            let url = env::var(URL).expect("test packaging requires FLOWSTATE_TEST_SUPABASE_URL");
-            let key =
-                env::var(KEY).expect("test packaging requires FLOWSTATE_TEST_SUPABASE_PUBLIC_KEY");
-            let origin = cloud_config::public_project(&url, &key)
-                .expect("test packaging requires an HTTPS origin and a publishable or anon key");
-            (origin.to_string(), key.trim().to_owned())
-        }
+        "test" => packaged_project(TEST_PROJECT),
+        "production" => packaged_project(PRODUCTION_PROJECT),
         _ => panic!("unsupported FLOWSTATE_PACKAGED_CLOUD_MODE"),
     };
     println!("cargo:rustc-env=FLOWSTATE_COMPILED_SUPABASE_URL={url}");
     println!("cargo:rustc-env=FLOWSTATE_COMPILED_SUPABASE_KEY={key}");
     println!("cargo:rustc-env=FLOWSTATE_COMPILED_CLOUD_MODE={mode}");
+}
+
+fn packaged_project([url_name, key_name]: [&str; 2]) -> (String, String) {
+    let url = env::var(url_name).unwrap_or_else(|_| panic!("packaging requires {url_name}"));
+    let key = env::var(key_name).unwrap_or_else(|_| panic!("packaging requires {key_name}"));
+    let origin = cloud_config::public_project(&url, &key)
+        .expect("cloud packaging requires an HTTPS origin and a publishable or legacy anon key");
+    (origin.to_string(), key.trim().to_owned())
 }
 
 fn main() {

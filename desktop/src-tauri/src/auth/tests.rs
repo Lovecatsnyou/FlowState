@@ -485,3 +485,102 @@ fn missing_configuration_keeps_guest_data_available() {
         profiles::context(dir.path()).unwrap().profile.guest_id
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires a disposable GNOME Keyring and a private D-Bus session"]
+fn unavailable_locked_keyring_keeps_local_profile_and_tasks() {
+    use std::{process::Command, sync::mpsc, thread};
+
+    use crate::{domain::task::CreateTaskInput, repositories::tasks::with_active_repository};
+
+    let keyring_dir = std::env::var("FLOWSTATE_TEST_KEYRING_DIR")
+        .expect("run with the isolated Keyring test setup in SYNC_TESTING.md");
+    assert_eq!(std::env::var("XDG_DATA_HOME").unwrap(), keyring_dir);
+    assert!(
+        Path::new(&keyring_dir)
+            .join(".flowstate-disposable-keyring")
+            .is_file()
+    );
+
+    let call_secret_service = |path: &str, method: &str, parameters: &[&str]| {
+        let reply = Command::new("gdbus")
+            .args([
+                "call",
+                "--session",
+                "--timeout",
+                "5",
+                "--dest",
+                "org.freedesktop.secrets",
+                "--object-path",
+                path,
+                "--method",
+                method,
+            ])
+            .args(parameters)
+            .output()
+            .unwrap();
+        assert!(reply.status.success(), "Secret Service {method} failed");
+        String::from_utf8(reply.stdout).unwrap()
+    };
+
+    let dir = tempdir().unwrap();
+    let path = dir.path();
+    let api = Arc::new(FakeApi::default());
+    let mut auth = service(path, &api, &Arc::default());
+    auth.vault = Some(Box::new(SystemVault::open(path).unwrap()));
+    assert!(
+        !auth
+            .authenticate(credentials(), false)
+            .unwrap()
+            .storage_warning
+    );
+    let status = auth.choose_profile(false).unwrap();
+    let revision = status.profile_revision;
+    let task = with_active_repository(path, TransactionBehavior::Immediate, revision, |repo| {
+        repo.create(CreateTaskInput {
+            title: "Задача при заблокированном хранилище".into(),
+            subject: "Проверка".into(),
+            deadline: "2026-12-10".into(),
+            estimated_minutes: 60,
+            priority: Default::default(),
+            status: Default::default(),
+        })
+    })
+    .unwrap();
+
+    drop(auth);
+    let collection = "/org/freedesktop/secrets/collection/login";
+    call_secret_service(
+        "/org/freedesktop/secrets",
+        "org.freedesktop.Secret.Service.Lock",
+        &["[objectpath '/org/freedesktop/secrets/collection/login']"],
+    );
+    let locked = call_secret_service(
+        collection,
+        "org.freedesktop.DBus.Properties.Get",
+        &["org.freedesktop.Secret.Collection", "Locked"],
+    );
+    assert!(locked.contains("true"));
+
+    let mut restarted = service(path, &api, &Arc::default());
+    restarted.vault = Some(Box::new(SystemVault::open(path).unwrap()));
+    let (respond, receive) = mpsc::channel();
+    let worker = thread::spawn(move || respond.send(restarted.refresh()).unwrap());
+    let tasks = with_active_repository(path, TransactionBehavior::Deferred, revision, |repo| {
+        repo.list()
+    })
+    .unwrap();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].id, task.id);
+    let status = receive
+        .recv_timeout(Duration::from_secs(10))
+        .unwrap()
+        .unwrap();
+    assert_eq!(status.phase, Phase::StorageUnavailable);
+    assert!(status.storage_warning);
+    assert_eq!(status.profile_revision, revision);
+    assert_eq!(status.local_profile, "account");
+    assert_eq!(*api.rotate_count.lock().unwrap(), 0);
+    worker.join().unwrap();
+}

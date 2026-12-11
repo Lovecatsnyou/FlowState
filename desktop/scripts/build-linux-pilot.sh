@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the private Linux pilot executable from one reviewed Git commit.
+# Build the private Linux pilot executable and RPM from one reviewed Git commit.
 set -euo pipefail
 umask 077
 
@@ -56,6 +56,8 @@ cd -- "$source_dir/desktop"
   "FLOWSTATE_PRODUCTION_SUPABASE_PUBLIC_KEY=$FLOWSTATE_PRODUCTION_SUPABASE_PUBLIC_KEY" \
   npm run tauri build -- --ci --no-bundle --target "$target" -- --locked
 
+"${build_env[@]}" npm run tauri bundle -- --ci --target "$target" --bundles rpm
+
 release="$target_dir/$target/release"
 shopt -s nullglob
 mode_logs=("$release"/build/flowstate-desktop/*/run/stdout "$release"/build/flowstate-desktop-*/output)
@@ -66,12 +68,19 @@ fi
 grep -aqF "$project/" "$release/flowstate-desktop"
 
 artifact='flowstate-desktop'
+rpms=("$release"/bundle/rpm/*.rpm)
+if (( ${#rpms[@]} != 1 )); then
+  printf '%s\n' 'Expected exactly one pilot RPM.' >&2
+  exit 1
+fi
+rpm_name=$(basename -- "${rpms[0]}")
 mkdir -- "$output"
 install -m 700 -- "$release/$artifact" "$output/$artifact"
-"${build_env[@]}" node --input-type=module - "$commit" "$target" "$artifact" > "$output/BUILD_INFO.json" <<'JS'
+install -m 600 -- "${rpms[0]}" "$output/$rpm_name"
+"${build_env[@]}" node --input-type=module - "$commit" "$target" "$artifact" "$rpm_name" > "$output/BUILD_INFO.json" <<'JS'
 import { readFileSync } from 'node:fs';
 
-const [commit, target, artifact] = process.argv.slice(2);
+const [commit, target, ...packages] = process.argv.slice(2);
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
 const { identifier } = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8'));
 console.log(JSON.stringify({
@@ -83,12 +92,12 @@ console.log(JSON.stringify({
   target,
   commit,
   cloudMode: 'production',
-  packages: [artifact],
+  packages,
 }, null, 2));
 JS
 (
   cd -- "$output"
-  sha256sum -- "$artifact" BUILD_INFO.json > SHA256SUMS
+  sha256sum -- "$artifact" "$rpm_name" BUILD_INFO.json > SHA256SUMS
   sha256sum --check SHA256SUMS
 )
 printf 'Private pilot build: %s\n' "$output"

@@ -21,7 +21,7 @@ on:
       - '.github/actions/desktop-setup/**'
       - '.github/workflows/desktop-build.yml'
     tags:
-      - desktop-v1.0.0-rc.2
+      - desktop-v1.0.0-rc.3
   workflow_dispatch:
     inputs:
       cloud_mode:
@@ -50,22 +50,31 @@ concurrency:
 
 jobs:
   check-production-request:
-    if: github.event_name == 'workflow_dispatch' && inputs.cloud_mode == 'production'
+    if: (github.event_name == 'workflow_dispatch' && inputs.cloud_mode == 'production') || (github.event_name == 'push' && github.ref == 'refs/tags/desktop-v1.0.0-rc.3')
     runs-on: ubuntu-22.04
     timeout-minutes: 2
     env:
       CONFIRM_PRODUCTION: ${{ inputs.confirm_production }}
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Require explicit request from the trusted branch
         shell: bash
         run: |
-          if [[ "$GITHUB_REF" != refs/heads/develop/desktop || "$CONFIRM_PRODUCTION" != true ]]; then
-            echo "::error::Production requires the develop/desktop ref and confirm_production."
-            exit 1
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$GITHUB_REF" = refs/tags/desktop-v1.0.0-rc.3
+            version=$(node -p 'require("./desktop/package.json").version')
+            test "$GITHUB_REF_NAME" = "desktop-v$version"
+            git merge-base --is-ancestor HEAD origin/develop/desktop
+          else
+            test "$GITHUB_REF" = refs/heads/develop/desktop
+            test "$CONFIRM_PRODUCTION" = true
           fi
 
   package:
-    if: github.event_name != 'workflow_dispatch' || inputs.cloud_mode != 'production'
+    if: github.ref != 'refs/tags/desktop-v1.0.0-rc.3' && (github.event_name != 'workflow_dispatch' || inputs.cloud_mode != 'production')
     name: Packages / ${{ matrix.os }} ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     env:
@@ -142,7 +151,7 @@ jobs:
           FLOWSTATE_PACKAGED_CLOUD_MODE: ${{ env.PACKAGED_CLOUD_MODE }}
           FLOWSTATE_TEST_SUPABASE_URL: ${{ env.PACKAGED_CLOUD_MODE == 'test' && secrets.FLOWSTATE_TEST_SUPABASE_URL || '' }}
           FLOWSTATE_TEST_SUPABASE_PUBLIC_KEY: ${{ env.PACKAGED_CLOUD_MODE == 'test' && secrets.FLOWSTATE_TEST_SUPABASE_PUBLIC_KEY || '' }}
-          FLOWSTATE_PRODUCTION_SUPABASE_URL: ${{ env.PACKAGED_CLOUD_MODE == 'production' && secrets.FLOWSTATE_PRODUCTION_SUPABASE_URL || '' }}
+          FLOWSTATE_PRODUCTION_SUPABASE_URL: ${{ env.PACKAGED_CLOUD_MODE == 'production' && 'https://vmrraxukhbhqbhffjazz.supabase.co' || '' }}
           FLOWSTATE_PRODUCTION_SUPABASE_PUBLIC_KEY: ${{ env.PACKAGED_CLOUD_MODE == 'production' && secrets.FLOWSTATE_PRODUCTION_SUPABASE_PUBLIC_KEY || '' }}
         run: npm run tauri build -- --ci --no-bundle --target "$TARGET" -- --locked
 
@@ -190,12 +199,11 @@ jobs:
           PACKAGE_DIR: ${{ steps.artifact.outputs.path }}
         run: |
           set -euo pipefail
-          previous_dir=$(mktemp -d "$RUNNER_TEMP/desktop-rc1.XXXXXXXX")
-          previous_rpm=FlowState-1.0.0-rc.1-1.x86_64.rpm
-          curl --fail --location --retry 3 -o "$previous_dir/rc1.zip" \
-            https://github.com/Lovecatsnyou/FlowState/releases/download/desktop-v1.0.0-rc.1/FlowState-1.0.0-rc.1-Linux-x64.zip
-          unzip -j "$previous_dir/rc1.zip" "$previous_rpm" -d "$previous_dir"
-          (cd "$previous_dir" && echo "e73e3e5e8eaf37c523c9eeb1fac5a56e6558033f7c1e198a7c8a9e92c9862c9b  $previous_rpm" | sha256sum --check)
+          previous_dir=$(mktemp -d "$RUNNER_TEMP/desktop-rc2.XXXXXXXX")
+          previous_rpm=FlowState-1.0.0-rc.2-1.x86_64.rpm
+          curl --fail --location --retry 3 -o "$previous_dir/$previous_rpm" \
+            "https://github.com/Lovecatsnyou/FlowState/releases/download/desktop-v1.0.0-rc.2/$previous_rpm"
+          (cd "$previous_dir" && echo "a0c08f00905c1d7d3e1e173f882c7e24ecb4eaefecfab173af88736695286b15  $previous_rpm" | sha256sum --check)
           (cd "$PACKAGE_DIR" && sha256sum --check SHA256SUMS)
           version=$(node -p 'require("./desktop/package.json").version')
           docker run --rm -v "$GITHUB_WORKSPACE/desktop:/desktop:ro" \
@@ -237,8 +245,8 @@ jobs:
           compression-level: 0
 
   prerelease:
-    if: always() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/tags/desktop-v1.0.0-rc.2'
-    needs: package
+    if: always() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/tags/desktop-v1.0.0-rc.3' && needs.check-production-request.result == 'success'
+    needs: [check-production-request, package-production]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -261,7 +269,7 @@ jobs:
           version=$(node -p 'require("./desktop/package.json").version')
           test "$GITHUB_REF_NAME" = "desktop-v$version"
           python3 desktop/scripts/stage-release.py "$RUNNER_TEMP/desktop-packages" \
-            "$RUNNER_TEMP/desktop-release" "$GITHUB_SHA" "$version"
+            "$RUNNER_TEMP/desktop-release" "$GITHUB_SHA" "$version" --cloud-mode production
           (cd "$RUNNER_TEMP/desktop-release" && sha256sum --check SHA256SUMS)
 
       - name: Publish and verify the pre-release

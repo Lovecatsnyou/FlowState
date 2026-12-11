@@ -44,7 +44,7 @@ def verify_packages(directory, info, suffixes):
     return names
 
 
-def stage_release(artifacts, output, commit, version):
+def stage_release(artifacts, output, commit, version, cloud_mode):
     output.mkdir()
     platforms = {}
     rpm_name = None
@@ -53,7 +53,7 @@ def stage_release(artifacts, output, commit, version):
         target = info["target"]
         os_name, arch, label, suffixes = PLATFORMS[target]
         identity = (info["product"], info["version"], info["commit"], info["cloudMode"], info["os"], info["arch"])
-        if identity != ("FlowState", version, commit, "offline", os_name, arch) or target in platforms:
+        if identity != ("FlowState", version, commit, cloud_mode, os_name, arch) or target in platforms:
             raise ValueError(f"Incorrect build identity in {directory.name}")
         names = verify_packages(directory, info, suffixes)
         archive = f"FlowState-{version}-{label}.zip"
@@ -67,7 +67,7 @@ def stage_release(artifacts, output, commit, version):
     if rpm_name is None:
         raise ValueError("The Fedora-tested Linux artifact is required")
     metadata = {
-        "product": "FlowState", "version": version, "commit": commit, "cloudMode": "offline",
+        "product": "FlowState", "version": version, "commit": commit, "cloudMode": cloud_mode,
         "platforms": platforms, "fedoraRpm": rpm_name,
     }
     (output / "BUILD_INFO.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
@@ -80,7 +80,10 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("commit")
     parser.add_argument("version")
+    parser.add_argument("--cloud-mode", required=True, choices=["offline", "production"])
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9a-f]{40}", args.commit) or not re.fullmatch(r"1\.0\.0-rc\.[1-9][0-9]*", args.version):
         parser.error("Expected a complete commit SHA and a 1.0.0 release candidate version")
-    stage_release(args.artifacts, args.output, args.commit, args.version)
+    if args.version == "1.0.0-rc.3" and args.cloud_mode != "production":
+        parser.error("RC.3 requires production packages")
+    stage_release(args.artifacts, args.output, args.commit, args.version, args.cloud_mode)

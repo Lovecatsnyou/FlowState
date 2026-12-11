@@ -1,0 +1,108 @@
+name: Desktop CI
+
+on:
+  pull_request:
+    branches:
+      - develop/desktop
+      - feature/FLOW-37-release-validation
+      - feature/FLOW-32-dashboard-calendar-planner
+      - feature/FLOW-33-desktop-ci
+    paths:
+      - 'desktop/**'
+      - 'lib/**'
+      - '.github/actions/desktop-setup/**'
+      - '.github/workflows/desktop-ci.yml'
+  push:
+    branches:
+      - develop/desktop
+    paths:
+      - 'desktop/**'
+      - 'lib/**'
+      - '.github/actions/desktop-setup/**'
+      - '.github/workflows/desktop-ci.yml'
+  workflow_dispatch:
+    inputs:
+      use_cache:
+        description: Restore and save dependency caches
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Checks / ${{ matrix.os }} ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            os: linux
+            arch: x86_64
+            node-arch: x64
+            target: x86_64-unknown-linux-gnu
+          - runner: windows-2022
+            os: windows
+            arch: x86_64
+            node-arch: x64
+            target: x86_64-pc-windows-msvc
+          - runner: macos-15-intel
+            os: macos
+            arch: x86_64
+            node-arch: x64
+            target: x86_64-apple-darwin
+          - runner: macos-15
+            os: macos
+            arch: aarch64
+            node-arch: arm64
+            target: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/desktop-setup
+        with:
+          target: ${{ matrix.target }}
+          node-arch: ${{ matrix.node-arch }}
+          use-cache: ${{ github.event_name != 'workflow_dispatch' || inputs.use_cache }}
+
+      - name: Install frontend dependencies
+        working-directory: desktop
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: desktop
+        run: npm run build
+
+      - name: Lint Desktop TypeScript
+        working-directory: desktop
+        run: npm run lint
+
+      - name: Run frontend tests
+        working-directory: desktop
+        # Browser-like component tests compete for CPU on hosted runners.
+        run: npm run test -- --maxWorkers=2 --testTimeout=15000
+
+      - name: Check Rust formatting
+        working-directory: desktop/src-tauri
+        run: cargo fmt --check
+
+      - name: Check Rust compilation
+        working-directory: desktop/src-tauri
+        run: cargo check --locked
+
+      - name: Lint Rust
+        working-directory: desktop/src-tauri
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Run Rust tests
+        working-directory: desktop/src-tauri
+        run: cargo test --locked

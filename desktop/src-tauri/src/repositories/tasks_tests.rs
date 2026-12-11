@@ -1,3 +1,4 @@
+use crate::database;
 use std::{path::Path, sync::Barrier, thread};
 
 use tempfile::{TempDir, tempdir};
@@ -24,14 +25,14 @@ fn input(title: &str, deadline: &str) -> CreateTaskInput {
 }
 
 fn create(path: &Path, title: &str, deadline: &str) -> Task {
-    with_active_repository(path, TransactionBehavior::Immediate, |repo| {
+    with_active_repository(path, TransactionBehavior::Immediate, 0, |repo| {
         repo.create(input(title, deadline))
     })
     .unwrap()
 }
 
 fn list(path: &Path) -> Vec<Task> {
-    with_active_repository(path, TransactionBehavior::Deferred, |repo| repo.list()).unwrap()
+    with_active_repository(path, TransactionBehavior::Deferred, 0, |repo| repo.list()).unwrap()
 }
 
 #[test]
@@ -48,9 +49,10 @@ fn empty_list_and_persisted_tasks_with_unique_v4_ids() {
     assert_eq!(first.title, "Первое");
     assert_eq!(first.created_at, first.updated_at);
 
-    assert_eq!(database::initialize(path).unwrap(), 1);
+    assert_eq!(database::initialize(path).unwrap(), 4);
     let reopened =
-        with_active_repository(path, TransactionBehavior::Deferred, |repo| repo.get(id)).unwrap();
+        with_active_repository(path, TransactionBehavior::Deferred, 0, |repo| repo.get(id))
+            .unwrap();
     assert_eq!(reopened.title, first.title);
     assert_eq!(reopened.profile_id, first.profile_id);
     assert_eq!(reopened.deadline, "2028-02-29");
@@ -92,7 +94,7 @@ fn updates_all_fields_then_preserves_omitted_and_immutable_values() {
     let path = dir.path();
     let original = create(path, "Старое", "2025-01-01");
     let id = Uuid::try_parse(&original.id).unwrap();
-    let updated = with_active_repository(path, TransactionBehavior::Immediate, |repo| {
+    let updated = with_active_repository(path, TransactionBehavior::Immediate, 0, |repo| {
         repo.update(
             id,
             UpdateTaskInput {
@@ -117,7 +119,7 @@ fn updates_all_fields_then_preserves_omitted_and_immutable_values() {
     assert_eq!(updated.created_at, original.created_at);
     assert!(updated.updated_at > original.updated_at);
 
-    let patched = with_active_repository(path, TransactionBehavior::Immediate, |repo| {
+    let patched = with_active_repository(path, TransactionBehavior::Immediate, 0, |repo| {
         repo.update(
             id,
             UpdateTaskInput {
@@ -145,16 +147,19 @@ fn deletes_only_the_requested_task_and_reports_missing_rows() {
     let kept = create(path, "Остаётся", "2028-03-01");
     let id = Uuid::try_parse(&first.id).unwrap();
     assert_eq!(
-        with_active_repository(path, TransactionBehavior::Immediate, |repo| repo.delete(id))
-            .unwrap(),
+        with_active_repository(path, TransactionBehavior::Immediate, 0, |repo| repo
+            .delete(id))
+        .unwrap(),
         first.id
     );
     for failure in [
-        with_active_repository(path, TransactionBehavior::Deferred, |repo| repo.get(id))
+        with_active_repository(path, TransactionBehavior::Deferred, 0, |repo| repo.get(id))
             .unwrap_err(),
-        with_active_repository(path, TransactionBehavior::Immediate, |repo| repo.delete(id))
-            .unwrap_err(),
-        with_active_repository(path, TransactionBehavior::Immediate, |repo| {
+        with_active_repository(path, TransactionBehavior::Immediate, 0, |repo| {
+            repo.delete(id)
+        })
+        .unwrap_err(),
+        with_active_repository(path, TransactionBehavior::Immediate, 0, |repo| {
             repo.update(
                 id,
                 UpdateTaskInput {
@@ -221,28 +226,21 @@ fn scopes_reads_updates_and_deletes_to_a_trusted_profile() {
 }
 
 #[test]
-fn rejects_missing_and_ambiguous_active_profiles() {
+fn resolves_explicit_profile_with_multiple_rows_and_rejects_missing_state() {
     let dir = fixture();
     let path = dir.path();
-    {
-        let connection = database::open_existing(path).unwrap();
-        connection
-            .execute("INSERT INTO profiles (id) VALUES (?1)", [SECOND_PROFILE])
-            .unwrap();
-    }
-    for remove in [false, true] {
-        if remove {
-            let connection = database::open_existing(path).unwrap();
-            connection
-                .execute("DELETE FROM study_preferences", [])
-                .unwrap();
-            connection.execute("DELETE FROM profiles", []).unwrap();
-        }
-        assert!(matches!(
-            with_active_repository(path, TransactionBehavior::Deferred, |repo| repo.list()),
-            Err(RepositoryError::ProfileUnavailable)
-        ));
-    }
+    let connection = database::open_existing(path).unwrap();
+    connection
+        .execute("INSERT INTO profiles (id) VALUES (?1)", [SECOND_PROFILE])
+        .unwrap();
+    assert!(list(path).is_empty());
+    connection
+        .execute("DELETE FROM local_profile_state", [])
+        .unwrap();
+    assert!(matches!(
+        with_active_repository(path, TransactionBehavior::Deferred, 0, |repo| repo.list()),
+        Err(RepositoryError::ProfileUnavailable)
+    ));
 }
 
 #[test]
@@ -250,7 +248,7 @@ fn refuses_missing_or_incompatible_database_files() {
     let dir = tempdir().unwrap();
     let path = dir.path();
     assert!(matches!(
-        with_active_repository(path, TransactionBehavior::Deferred, |repo| repo.list()),
+        with_active_repository(path, TransactionBehavior::Deferred, 0, |repo| repo.list()),
         Err(RepositoryError::DatabaseUnavailable(_))
     ));
     assert!(!path.join("storage").exists());
@@ -259,7 +257,7 @@ fn refuses_missing_or_incompatible_database_files() {
     let connection = database::open_existing(path).unwrap();
     connection.pragma_update(None, "application_id", 0).unwrap();
     assert!(matches!(
-        with_active_repository(path, TransactionBehavior::Deferred, |repo| repo.list()),
+        with_active_repository(path, TransactionBehavior::Deferred, 0, |repo| repo.list()),
         Err(RepositoryError::DatabaseUnavailable(
             DatabaseError::UnknownFile
         ))
@@ -270,7 +268,7 @@ fn refuses_missing_or_incompatible_database_files() {
 fn rolls_back_failed_repository_operations() {
     let dir = fixture();
     assert!(matches!(
-        with_active_repository(dir.path(), TransactionBehavior::Immediate, |repo| {
+        with_active_repository(dir.path(), TransactionBehavior::Immediate, 0, |repo| {
             repo.create(input("Будет отменена", "2028-02-29"))?;
             repo.create(input(" ", "2028-02-29"))
         }),
@@ -289,7 +287,7 @@ fn concurrent_disjoint_patches_preserve_both_fields() {
     thread::scope(|scope| {
         let other = scope.spawn(|| {
             barrier.wait();
-            with_active_repository(path, TransactionBehavior::Immediate, |repo| {
+            with_active_repository(path, TransactionBehavior::Immediate, 0, |repo| {
                 repo.update(
                     id,
                     UpdateTaskInput {
@@ -301,7 +299,7 @@ fn concurrent_disjoint_patches_preserve_both_fields() {
             .unwrap()
         });
         barrier.wait();
-        with_active_repository(path, TransactionBehavior::Immediate, |repo| {
+        with_active_repository(path, TransactionBehavior::Immediate, 0, |repo| {
             repo.update(
                 id,
                 UpdateTaskInput {
@@ -314,7 +312,67 @@ fn concurrent_disjoint_patches_preserve_both_fields() {
         other.join().unwrap();
     });
     let updated =
-        with_active_repository(path, TransactionBehavior::Deferred, |repo| repo.get(id)).unwrap();
+        with_active_repository(path, TransactionBehavior::Deferred, 0, |repo| repo.get(id))
+            .unwrap();
     assert_eq!(updated.title, "Новая");
     assert_eq!(updated.subject, "Физика");
+}
+
+#[test]
+fn outbox_preserves_inflight_request_and_coalesces_later_edits_across_reopen() {
+    let dir = fixture();
+    let task = create(dir.path(), "Исходная", "2028-02-29");
+    let id = Uuid::parse_str(&task.id).unwrap();
+    let connection = database::open_existing(dir.path()).unwrap();
+    let first: String = connection
+        .query_row(
+            "UPDATE sync_outbox SET state = 'sending' RETURNING operation_id",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    drop(connection);
+    with_active_repository(dir.path(), TransactionBehavior::Immediate, 0, |repo| {
+        repo.update(
+            id,
+            UpdateTaskInput {
+                title: Some("Изменение".into()),
+                ..Default::default()
+            },
+        )?;
+        repo.delete(id)
+    })
+    .unwrap();
+
+    let connection = database::open_existing(dir.path()).unwrap();
+    let frozen: (String, String) = connection.query_row(
+        "SELECT operation_id, json_extract(desired, '$.title') FROM sync_outbox WHERE state = 'sending'",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    ).unwrap();
+    assert_eq!(frozen, (first, "Исходная".into()));
+    let tail: (String, String) = connection.query_row(
+        "SELECT desired, json_extract(base_snapshot, '$.title') FROM sync_outbox WHERE state = 'pending'",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    ).unwrap();
+    assert_eq!(tail, ("null".into(), "Исходная".into()));
+    assert!(list(dir.path()).is_empty());
+}
+
+#[test]
+fn failure_to_record_outbox_rolls_back_the_task_write() {
+    let dir = fixture();
+    database::open_existing(dir.path())
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER fail_outbox BEFORE INSERT ON sync_outbox
+         BEGIN SELECT raise(ABORT, 'outbox write failed'); END;",
+        )
+        .unwrap();
+    let result = with_active_repository(dir.path(), TransactionBehavior::Immediate, 0, |repo| {
+        repo.create(input("Локальная задача", "2029-01-02"))
+    });
+    assert!(result.is_err());
+    assert!(list(dir.path()).is_empty());
 }

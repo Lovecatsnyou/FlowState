@@ -1,8 +1,7 @@
-import { Fragment } from "react";
 import { DatabaseIndicator, type DatabaseConnection } from "../DatabaseIndicator";
 import { Icon, type IconName } from "../Icon";
 
-export type Section = "home" | "tasks" | "calendar" | "planner" | "settings";
+export type Section = "home" | "tasks" | "calendar" | "planner" | "settings" | "account" | "about";
 
 export const sectionLabels: Record<Section, string> = {
   home: "Главная",
@@ -10,6 +9,8 @@ export const sectionLabels: Record<Section, string> = {
   calendar: "Календарь",
   planner: "Планировщик",
   settings: "Настройки",
+  account: "Аккаунт",
+  about: "О приложении",
 };
 
 const navigation: readonly { section: Section; icon: IconName }[] = [
@@ -18,6 +19,8 @@ const navigation: readonly { section: Section; icon: IconName }[] = [
   { section: "calendar", icon: "calendar" },
   { section: "planner", icon: "planner" },
   { section: "settings", icon: "settings" },
+  { section: "account", icon: "account" },
+  { section: "about", icon: "info" },
 ];
 
 export function Sidebar({ section, database, onNavigate }: {
@@ -32,26 +35,20 @@ export function Sidebar({ section, database, onNavigate }: {
         <span className="brand__name">FlowState</span>
       </div>
       <nav className="sidebar__nav" aria-label="Основная навигация">
-        {navigation.map(({ section: item, icon }, index) => {
+        {navigation.map(({ section: item, icon }) => {
           const label = sectionLabels[item];
-          const pending = index >= 2;
           return (
-            <Fragment key={item}>
-              {index === 2 && <span className="sidebar__group">В разработке</span>}
-              <button type="button" className="nav-item"
-                aria-current={section === item ? "page" : undefined}
-                aria-label={pending ? label + " — в разработке" : label}
-                title={pending ? label + " — в разработке" : label}
-                onClick={() => onNavigate(item)}>
-                <Icon name={icon} />
-                <span className="nav-item__label">{label}</span>
-              </button>
-            </Fragment>
+            <button key={item} type="button" className="nav-item"
+              aria-current={section === item ? "page" : undefined}
+              aria-label={label} title={label} onClick={() => onNavigate(item)}>
+              <Icon name={icon} />
+              <span className="nav-item__label">{label}</span>
+            </button>
           );
         })}
       </nav>
-      <div className="sidebar__local" aria-label="Локальный режим">
-        <span className="sidebar__mode">Локальный режим</span>
+      <div className="sidebar__local" aria-label="Локальные данные">
+        <span className="sidebar__mode">Локальные данные</span>
         <DatabaseIndicator connection={database} />
       </div>
     </aside>

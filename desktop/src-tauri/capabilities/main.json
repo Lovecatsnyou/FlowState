@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "Grants application information, database status, and task operations to the local FlowState window.",
+  "description": "Allows typed local FlowState IPC for storage, planning preferences and authentication and synchronization.",
   "windows": [
     "main"
   ],
@@ -12,6 +12,27 @@
     "allow-list-tasks",
     "allow-get-task",
     "allow-update-task",
-    "allow-delete-task"
+    "allow-delete-task",
+    "allow-get-study-preferences",
+    "allow-save-study-preferences",
+    "allow-get-auth-status",
+    "allow-sign-in",
+    "allow-sign-up",
+    "allow-refresh-auth-session",
+    "allow-link-guest-profile",
+    "allow-use-account-profile",
+    "allow-sign-out",
+    "allow-get-sync-status",
+    "allow-enable-sync",
+    "allow-disable-sync",
+    "allow-synchronize-now",
+    "allow-list-sync-conflicts",
+    "allow-resolve-sync-conflict",
+    "allow-get-notification-settings",
+    "allow-save-notification-settings",
+    "allow-get-notification-status",
+    "allow-send-test-notification",
+    "allow-get-notification-inputs",
+    "allow-update-notification-model"
   ]
 }

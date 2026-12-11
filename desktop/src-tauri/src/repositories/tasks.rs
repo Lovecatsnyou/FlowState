@@ -4,10 +4,12 @@ use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params, 
 use uuid::Uuid;
 
 use crate::{
-    database::{self, DatabaseError},
+    database::DatabaseError,
     domain::task::{
         CreateTaskInput, Task, TaskPriority, TaskStatus, UpdateTaskInput, ValidationError,
     },
+    repositories::profiles,
+    sync::outbox,
 };
 
 const COLUMNS: &str = "profile_id, id, title, subject, deadline, estimated_minutes, priority, status, created_at, updated_at";
@@ -17,6 +19,9 @@ pub(crate) enum RepositoryError {
     Validation(ValidationError),
     TaskNotFound,
     ProfileUnavailable,
+    ProfileChanged,
+    ProfileConflict,
+    AuthOriginMismatch,
     DatabaseUnavailable(DatabaseError),
     Storage(rusqlite::Error),
 }
@@ -41,35 +46,22 @@ pub(crate) struct TaskRepository<'connection> {
 pub(crate) fn with_active_repository<T>(
     data_dir: &Path,
     behavior: TransactionBehavior,
+    revision: i64,
     operation: impl FnOnce(&TaskRepository<'_>) -> Result<T, RepositoryError>,
 ) -> Result<T, RepositoryError> {
-    let mut connection =
-        database::open_existing(data_dir).map_err(RepositoryError::DatabaseUnavailable)?;
-    let transaction = connection.transaction_with_behavior(behavior)?;
-    database::require_current_schema(&transaction).map_err(RepositoryError::DatabaseUnavailable)?;
-    let profile_id = active_profile(&transaction)?;
-    let result = operation(&TaskRepository {
-        connection: &transaction,
-        profile_id,
-    })?;
-    transaction.commit()?;
-    Ok(result)
+    profiles::with_active(data_dir, behavior, revision, |connection, profile_id| {
+        operation(&TaskRepository::for_profile(connection, profile_id))
+    })
 }
 
-fn active_profile(connection: &Connection) -> Result<String, RepositoryError> {
-    let mut statement = connection.prepare("SELECT id FROM profiles LIMIT 2")?;
-    let mut rows = statement.query([])?;
-    let candidate = rows
-        .next()?
-        .ok_or(RepositoryError::ProfileUnavailable)?
-        .get(0)?;
-    if rows.next()?.is_some() {
-        return Err(RepositoryError::ProfileUnavailable);
+impl<'connection> TaskRepository<'connection> {
+    pub(crate) fn for_profile(connection: &'connection Connection, profile_id: String) -> Self {
+        Self {
+            connection,
+            profile_id,
+        }
     }
-    Ok(candidate)
-}
 
-impl TaskRepository<'_> {
     pub(crate) fn create(&self, input: CreateTaskInput) -> Result<Task, RepositoryError> {
         let input = input.validate()?;
         let id = Uuid::new_v4().to_string();
@@ -91,6 +83,13 @@ impl TaskRepository<'_> {
                 input.status.as_str(),
             ],
             |row| self.read_task(row),
+        )?;
+        outbox::capture(
+            self.connection,
+            &self.profile_id,
+            "task",
+            &task.id,
+            &outbox::task_payload(&task),
         )?;
         Ok(task)
     }
@@ -123,7 +122,8 @@ impl TaskRepository<'_> {
                  updated_at = max(updated_at + 1, CAST(unixepoch('subsec') * 1000 AS INTEGER))
              WHERE profile_id = ?7 AND id = ?8 RETURNING {COLUMNS}"
         );
-        self.connection
+        let task = self
+            .connection
             .query_row(
                 &sql,
                 params![
@@ -139,7 +139,15 @@ impl TaskRepository<'_> {
                 |row| self.read_task(row),
             )
             .optional()?
-            .ok_or(RepositoryError::TaskNotFound)
+            .ok_or(RepositoryError::TaskNotFound)?;
+        outbox::capture(
+            self.connection,
+            &self.profile_id,
+            "task",
+            &task.id,
+            &outbox::task_payload(&task),
+        )?;
+        Ok(task)
     }
 
     pub(crate) fn delete(&self, id: Uuid) -> Result<String, RepositoryError> {
@@ -151,6 +159,13 @@ impl TaskRepository<'_> {
         if deleted == 0 {
             return Err(RepositoryError::TaskNotFound);
         }
+        outbox::capture(
+            self.connection,
+            &self.profile_id,
+            "task",
+            &id,
+            &serde_json::Value::Null,
+        )?;
         Ok(id)
     }
 

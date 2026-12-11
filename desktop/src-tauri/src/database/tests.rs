@@ -5,6 +5,11 @@ use tempfile::tempdir;
 
 use super::{DatabaseError, connection, initialize, migrations::apply_migrations};
 
+const FIRST_TWO: [&str; 2] = [
+    include_str!("../../migrations/0001_initial.sql"),
+    include_str!("../../migrations/0002_local_profile_state.sql"),
+];
+
 const TASK_ID: &str = "c50a16ca-5f23-4f66-9c31-e9538dd40af0";
 const SECOND_PROFILE: &str = "46b2d42c-66dc-4e4b-ac5f-743481333732";
 const ACCOUNT_ID: &str = "9ba1c4ef-b85d-4c75-85c1-a146712ed5eb";
@@ -42,14 +47,14 @@ fn creates_a_file_and_applies_the_initial_schema() {
     let data_dir = directory.path().join("app-data");
     assert!(!data_dir.exists());
 
-    assert_eq!(initialize(&data_dir).unwrap(), 1);
+    assert_eq!(initialize(&data_dir).unwrap(), 4);
     assert!(database_file(&data_dir).is_file());
 
     let database = connection::open(&data_dir).unwrap();
     let version: u32 = database
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 1);
+    assert_eq!(version, 4);
 
     let mode: String = database
         .pragma_query_value(None, "journal_mode", |row| row.get(0))
@@ -89,7 +94,7 @@ fn repeated_initialization_does_not_create_another_guest() {
     initialize(path).unwrap();
     let original_guest = guest_id(&connection::open(path).unwrap());
 
-    assert_eq!(initialize(path).unwrap(), 1);
+    assert_eq!(initialize(path).unwrap(), 4);
     let database = connection::open(path).unwrap();
     let profile_count: u32 = database
         .query_row("SELECT count(*) FROM profiles", [], |row| row.get(0))
@@ -122,7 +127,7 @@ fn reopens_tasks_and_preferences_after_linking_the_guest_account() {
         profile
     };
 
-    assert_eq!(initialize(path).unwrap(), 1);
+    assert_eq!(initialize(path).unwrap(), 4);
     let database = connection::open(path).unwrap();
     let saved: (String, String, String, u32) = database
         .query_row(
@@ -259,14 +264,15 @@ fn a_failed_write_transaction_can_be_rolled_back() {
 #[test]
 fn a_failed_migration_rolls_back_all_pending_steps() {
     let directory = tempdir().unwrap();
-    initialize(directory.path()).unwrap();
     let mut database = connection::open(directory.path()).unwrap();
+    apply_migrations(&mut database, &FIRST_TWO).unwrap();
     let profile = guest_id(&database);
     add_task(&database, &profile, "Исходная задача");
 
     let outcome = apply_migrations(
         &mut database,
         &[
+            "",
             "",
             "CREATE TABLE staged (value TEXT);
              UPDATE tasks SET title = 'Изменение из миграции';",
@@ -288,20 +294,24 @@ fn a_failed_migration_rolls_back_all_pending_steps() {
     let version: u32 = database
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 1);
+    assert_eq!(version, 2);
 }
 
 #[test]
 fn successful_forward_migrations_keep_existing_rows() {
     let directory = tempdir().unwrap();
-    initialize(directory.path()).unwrap();
     let mut database = connection::open(directory.path()).unwrap();
+    apply_migrations(&mut database, &FIRST_TWO).unwrap();
     let profile = guest_id(&database);
     add_task(&database, &profile, "Исходная задача");
 
-    let migrations = ["", "ALTER TABLE tasks ADD COLUMN extra TEXT DEFAULT 'v2';"];
-    assert_eq!(apply_migrations(&mut database, &migrations).unwrap(), 2);
-    assert_eq!(apply_migrations(&mut database, &migrations).unwrap(), 2);
+    let migrations = [
+        "",
+        "",
+        "ALTER TABLE tasks ADD COLUMN extra TEXT DEFAULT 'v2';",
+    ];
+    assert_eq!(apply_migrations(&mut database, &migrations).unwrap(), 3);
+    assert_eq!(apply_migrations(&mut database, &migrations).unwrap(), 3);
     let stored: (String, String) = database
         .query_row("SELECT title, extra FROM tasks", [], |row| {
             Ok((row.get(0)?, row.get(1)?))
@@ -318,7 +328,7 @@ fn refuses_a_newer_schema_without_modifying_the_file() {
     {
         let database = connection::open(path).unwrap();
         add_task(&database, &guest_id(&database), "Существующая задача");
-        database.pragma_update(None, "user_version", 2).unwrap();
+        database.pragma_update(None, "user_version", 5).unwrap();
     }
     let file = database_file(path);
     let original = fs::read(&file).unwrap();
@@ -326,8 +336,8 @@ fn refuses_a_newer_schema_without_modifying_the_file() {
     assert!(matches!(
         initialize(path),
         Err(DatabaseError::UnsupportedVersion {
-            found: 2,
-            supported: 1,
+            found: 5,
+            supported: 4,
         })
     ));
     assert_eq!(fs::read(file).unwrap(), original);
@@ -383,12 +393,360 @@ fn concurrent_initialization_creates_only_one_guest() {
             initialize(path).unwrap()
         });
         barrier.wait();
-        assert_eq!(initialize(path).unwrap(), 1);
-        assert_eq!(other.join().unwrap(), 1);
+        assert_eq!(initialize(path).unwrap(), 4);
+        assert_eq!(other.join().unwrap(), 4);
     });
     let count: u32 = connection::open(path)
         .unwrap()
         .query_row("SELECT count(*) FROM profiles", [], |row| row.get(0))
         .unwrap();
     assert_eq!(count, 1);
+}
+
+#[test]
+fn migrates_version_one_without_changing_guest_task_or_preferences() {
+    let dir = tempdir().unwrap();
+    let mut connection = connection::open(dir.path()).unwrap();
+    apply_migrations(
+        &mut connection,
+        &[include_str!("../../migrations/0001_initial.sql")],
+    )
+    .unwrap();
+    let guest = guest_id(&connection);
+    add_task(&connection, &guest, "Существующая задача");
+    connection
+        .execute("UPDATE study_preferences SET monday_minutes = 75", [])
+        .unwrap();
+    let snapshot =
+        |database: &Connection| {
+            database.query_row(
+            "SELECT tasks.profile_id, tasks.id, tasks.title, study_preferences.monday_minutes
+             FROM tasks JOIN study_preferences USING (profile_id)",
+            [],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?,
+                      row.get::<_, String>(2)?, row.get::<_, i64>(3)?)),
+        ).unwrap()
+        };
+    let before = snapshot(&connection);
+    drop(connection);
+    assert_eq!(initialize(dir.path()).unwrap(), 4);
+    let connection = connection::open(dir.path()).unwrap();
+    assert_eq!(snapshot(&connection), before);
+    let state = crate::repositories::profiles::read(&connection).unwrap();
+    assert_eq!(state.guest_id, guest);
+    assert_eq!(state.active_id, state.guest_id);
+    assert_eq!(state.revision, 0);
+}
+
+#[test]
+fn migrates_version_two_with_profile_markers_and_outbox_seed() {
+    let dir = tempdir().unwrap();
+    let mut database = connection::open(dir.path()).unwrap();
+    assert_eq!(apply_migrations(&mut database, &FIRST_TWO).unwrap(), 2);
+    let guest = guest_id(&database);
+    add_task(&database, &guest, "Existing guest task");
+    database
+        .execute("UPDATE study_preferences SET monday_minutes = 75", [])
+        .unwrap();
+    database
+        .execute(
+            "INSERT INTO profiles(id, supabase_user_id) VALUES (?1, ?2)",
+            [SECOND_PROFILE, ACCOUNT_ID],
+        )
+        .unwrap();
+    database
+        .execute(
+            "INSERT INTO study_preferences (profile_id) VALUES (?1)",
+            [SECOND_PROFILE],
+        )
+        .unwrap();
+    add_task(&database, SECOND_PROFILE, "Existing account task");
+    database
+        .execute(
+            "UPDATE local_profile_state SET active_profile_id = ?1, revision = 8,
+          auth_origin = 'https://test.example', restoration_user = ?2, restoration_ticket = ?3",
+            [SECOND_PROFILE, ACCOUNT_ID, TASK_ID],
+        )
+        .unwrap();
+    drop(database);
+
+    assert_eq!(initialize(dir.path()).unwrap(), 4);
+    let context = crate::repositories::profiles::context(dir.path()).unwrap();
+    assert_eq!(context.profile.guest_id, guest);
+    assert_eq!(context.profile.active_id, SECOND_PROFILE);
+    assert_eq!(context.profile.revision, 8);
+    assert_eq!(context.saved, Some((TASK_ID.into(), ACCOUNT_ID.into())));
+    let database = connection::open(dir.path()).unwrap();
+    let queued: (i64, i64, i64) = database
+        .query_row(
+            "SELECT count(*), count(DISTINCT operation_id),
+         sum(entity_kind = 'preferences' AND json_extract(desired, '$.monday') = 75)
+         FROM sync_outbox",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(queued, (3, 3, 1));
+    let device: String = database
+        .query_row("SELECT id FROM sync_device", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(uuid::Uuid::parse_str(&device).unwrap().get_version_num(), 4);
+    assert_eq!(initialize(dir.path()).unwrap(), 4);
+    let reopened: String = database
+        .query_row("SELECT id FROM sync_device", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(device, reopened);
+    assert_eq!(
+        database
+            .query_row("PRAGMA integrity_check", [], |row| row.get::<_, String>(0))
+            .unwrap(),
+        "ok"
+    );
+    assert_eq!(
+        database
+            .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .unwrap(),
+        0
+    );
+}
+
+#[test]
+fn notification_migration_preserves_version_three_and_validates_profile_settings() {
+    use crate::notifications::settings::{self, Settings};
+
+    let dir = tempdir().unwrap();
+    let mut database = connection::open(dir.path()).unwrap();
+    let third = include_str!("../../migrations/0003_sync_state.sql");
+    apply_migrations(&mut database, &[FIRST_TWO[0], FIRST_TWO[1], third]).unwrap();
+    let guest = guest_id(&database);
+    add_task(&database, &guest, "Existing data");
+    database
+        .execute(
+            "INSERT INTO sync_outbox(operation_id,profile_id,entity_kind,entity_id,desired)
+         VALUES ('pending-operation', ?1, 'task', ?2, '{}')",
+            [&guest, TASK_ID],
+        )
+        .unwrap();
+    database
+        .execute(
+            "INSERT INTO sync_profiles(profile_id,cursor,enabled) VALUES (?1,47,1)",
+            [&guest],
+        )
+        .unwrap();
+    database.execute(
+        "INSERT INTO sync_conflicts(profile_id,entity_kind,entity_id,conflict_id,kind,base_snapshot,local_snapshot)
+         VALUES (?1,'task',?2,'conflict','changed','null','{}')", [&guest,TASK_ID],
+    ).unwrap();
+    drop(database);
+
+    assert_eq!(initialize(dir.path()).unwrap(), 4);
+    let database = connection::open(dir.path()).unwrap();
+    for (table, count) in [("tasks", 1), ("sync_outbox", 1), ("sync_conflicts", 1)] {
+        assert_eq!(
+            database
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            count
+        );
+    }
+    assert_eq!(
+        database
+            .query_row("SELECT cursor FROM sync_profiles", [], |r| r
+                .get::<_, i64>(0))
+            .unwrap(),
+        47
+    );
+    assert_eq!(settings::load(dir.path(), 0).unwrap(), Settings::default());
+    let pref = Settings {
+        enabled: true,
+        lead_days: 7,
+        daily_time: "23:59".into(),
+        ..Settings::default()
+    };
+    settings::save(dir.path(), 0, pref.clone()).unwrap();
+    assert_eq!(settings::load(dir.path(), 0).unwrap(), pref);
+    let invalid = Settings {
+        daily_time: "24:00".into(),
+        ..pref
+    };
+    assert!(settings::save(dir.path(), 0, invalid).is_err());
+    crate::repositories::profiles::activate_login(
+        dir.path(),
+        "https://example.test",
+        ACCOUNT_ID,
+        None,
+    )
+    .unwrap();
+    crate::repositories::profiles::choose_account(
+        dir.path(),
+        "https://example.test",
+        ACCOUNT_ID,
+        false,
+    )
+    .unwrap();
+    let active = crate::repositories::profiles::context(dir.path())
+        .unwrap()
+        .profile;
+    assert!(!settings::load(dir.path(), active.revision).unwrap().enabled);
+    assert!(settings::load(dir.path(), 0).is_err());
+    assert_eq!(
+        database
+            .query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        "ok"
+    );
+    assert_eq!(
+        database
+            .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r
+                .get::<_, i64>(
+                0
+            ))
+            .unwrap(),
+        0
+    );
+}
+
+const FULL_TASK_TITLE: &str = "Uncommitted task";
+
+#[test]
+fn full_database_rolls_back_task_outbox_and_notification_revision() {
+    use crate::{
+        domain::task::{CreateTaskInput, TaskPriority, TaskStatus},
+        repositories::tasks::{RepositoryError, TaskRepository},
+    };
+
+    let directory = tempdir().unwrap();
+    initialize(directory.path()).unwrap();
+    let mut database = connection::open(directory.path()).unwrap();
+    let profile = guest_id(&database);
+    add_task(&database, &profile, "Existing task");
+    database
+        .execute_batch(
+            "CREATE TABLE pressure (value BLOB);
+             CREATE TRIGGER outbox_pressure AFTER INSERT ON sync_outbox BEGIN
+                 INSERT INTO pressure VALUES (zeroblob(1048576));
+             END;",
+        )
+        .unwrap();
+    let pages = database
+        .pragma_query_value(None, "page_count", |row| row.get::<_, u32>(0))
+        .unwrap();
+    database
+        .pragma_update(None, "max_page_count", pages)
+        .unwrap();
+
+    let transaction = database.transaction().unwrap();
+    let failed = TaskRepository::for_profile(&transaction, profile).create(CreateTaskInput {
+        title: FULL_TASK_TITLE.into(),
+        subject: "QA".into(),
+        deadline: "2028-02-29".into(),
+        estimated_minutes: 60,
+        priority: TaskPriority::Medium,
+        status: TaskStatus::Pending,
+    });
+    let Err(RepositoryError::Storage(error)) = failed else {
+        panic!("outbox write should fail with a storage error");
+    };
+    assert_eq!(error.sqlite_error_code(), Some(ErrorCode::DiskFull));
+    drop(transaction);
+    drop(database);
+
+    assert_eq!(initialize(directory.path()).unwrap(), 4);
+    let database = connection::open(directory.path()).unwrap();
+    let preserved: (String, i64, i64) = database
+        .query_row(
+            "SELECT (SELECT group_concat(title) FROM tasks),
+                    (SELECT count(*) FROM sync_outbox),
+                    (SELECT revision FROM notification_inputs)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(preserved, ("Existing task".into(), 0, 1));
+    assert_integrity(&database);
+}
+
+#[test]
+fn database_recovers_after_a_process_exits_during_a_write() {
+    let directory = tempdir().unwrap();
+    initialize(directory.path()).unwrap();
+    let database = connection::open(directory.path()).unwrap();
+    let profile = guest_id(&database);
+    add_task(&database, &profile, "Existing task");
+    database
+        .execute_batch("CREATE TABLE pressure (value BLOB)")
+        .unwrap();
+    drop(database);
+
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "database::tests::abrupt_database_writer",
+            "--ignored",
+        ])
+        .env("FLOWSTATE_ABRUPT_TEST_DATABASE", directory.path())
+        .output()
+        .unwrap();
+    assert_eq!(child.status.code(), Some(42), "{child:?}");
+    assert!(
+        database_file(directory.path())
+            .with_extension("sqlite3-journal")
+            .is_file()
+    );
+
+    assert_eq!(initialize(directory.path()).unwrap(), 4);
+    let database = connection::open(directory.path()).unwrap();
+    let preserved: (String, i64, i64) = database
+        .query_row(
+            "SELECT (SELECT title FROM tasks WHERE id = ?1),
+                    (SELECT count(*) FROM pressure),
+                    (SELECT revision FROM notification_inputs)",
+            [TASK_ID],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(preserved, ("Existing task".into(), 0, 1));
+    assert_integrity(&database);
+}
+
+#[test]
+#[ignore = "subprocess fixture for the crash recovery test"]
+fn abrupt_database_writer() {
+    let Some(path) = std::env::var_os("FLOWSTATE_ABRUPT_TEST_DATABASE") else {
+        return;
+    };
+    let mut database = connection::open_existing(Path::new(&path)).unwrap();
+    database.pragma_update(None, "cache_size", 4).unwrap();
+    let transaction = database.transaction().unwrap();
+    transaction
+        .execute(
+            "UPDATE tasks SET title = ?1 WHERE id = ?2",
+            [FULL_TASK_TITLE, TASK_ID],
+        )
+        .unwrap();
+    // Force dirty pages to spill before abruptly exiting, bypassing Rust destructors.
+    transaction
+        .execute("INSERT INTO pressure VALUES (zeroblob(1048576))", [])
+        .unwrap();
+    std::process::exit(42);
+}
+
+fn assert_integrity(database: &Connection) {
+    assert_eq!(
+        database
+            .pragma_query_value(None, "integrity_check", |row| row.get::<_, String>(0))
+            .unwrap(),
+        "ok",
+    );
+    assert_eq!(
+        database
+            .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .unwrap(),
+        0,
+    );
 }

@@ -23,6 +23,7 @@ ARTIFACTS = {
     "flowstate-pilot.sql": "c2ea6eb6e0a34ffef6d99bc25b9755fb435a8fc46ce79c930c80a07067103be7",
     "security/0002_stop_sync_pilot.sql": "30e87be8c6fdae57efc10f0d324be1a7f05b6de8391766da2615e8e97551fd91",
     "security/0003_enroll_sync_pilot.sql": "24a3fba3121a6da4eb85da79931745ed09f9ae5985a07e2c5ef58e7e8d8287cc",
+    "security/0004_switch_sync_pilot.sql": "9761cb33fb17c05ef53399832487d7994c6c995cf5ab96662d7456a9082d7c73",
     "audit/pilot_postcheck.sql": "389caacfb41222645d148eeed5d5368e33175968e37c6fcee0f3f700000843eb",
 }
 STAGES = {
@@ -30,6 +31,7 @@ STAGES = {
     "pilot": "flowstate-pilot.sql",
     "postcheck": "audit/pilot_postcheck.sql",
     "enroll": "security/0003_enroll_sync_pilot.sql",
+    "switch": "security/0004_switch_sync_pilot.sql",
     "stop": "security/0002_stop_sync_pilot.sql",
 }
 # Runs in the same direct PostgreSQL session, immediately before the reviewed SQL.
@@ -135,14 +137,14 @@ def main():
     args = parser.parse_args()
     if args.stage in STAGES and not args.service:
         parser.error("--service is required for database stages")
-    if args.stage == "enroll":
+    if args.stage in {"enroll", "switch"}:
         if not args.pilot_user or not args.control_user or args.pilot_user == args.control_user:
             parser.error("Provide two distinct account UUIDs")
         variables = (f"--set=pilot_user={args.pilot_user}", f"--set=control_user={args.control_user}")
     else:
         variables = ()
     try:
-        if args.stage in {"enroll", "web-gate"}:
+        if args.stage in {"enroll", "switch", "web-gate"}:
             check_web_latency(args.baseline_ms, args.observed_ms)
         if args.stage == "web-gate":
             print("FLOW39_WEB_GATE_OK")

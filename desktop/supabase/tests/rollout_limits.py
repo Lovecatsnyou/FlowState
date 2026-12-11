@@ -49,7 +49,7 @@ def check_fixture(pg, root):
     assert sql("SELECT has_table_privilege('anon', 'public.tasks', 'TRUNCATE');") == "t"
     assert rollout.stage_deadline("acl", now, now + timedelta(minutes=14, seconds=45)) == now + rollout.WINDOW
     hashes = stage("check").stdout.splitlines()
-    assert len(hashes) == 7 and all(len(line.split()[0]) == 64 for line in hashes)
+    assert len(hashes) == 8 and all(len(line.split()[0]) == 64 for line in hashes)
     with patch.dict(rollout.ARTIFACTS, {"0001_sync_protocol_v1.sql": "invalid"}):
         try:
             rollout.reviewed_sql("0001_sync_protocol_v1.sql")
@@ -109,10 +109,15 @@ def check_fixture(pg, root):
     assert sql("SELECT user_id FROM flowstate_sync.pilot_accounts;") == A
     stage("enroll", *args, success=False)
     stage("postcheck", success=False)
+    assert "15-minute window" in stage("switch", *args, window=now - timedelta(minutes=16), success=False).stderr
+    stage("switch", *args)
+    assert sql("SELECT user_id FROM flowstate_sync.pilot_accounts;") == B
+    stage("switch", *args, success=False)
     stage("stop", window=now - timedelta(minutes=16))
     assert sql("SELECT has_function_privilege('authenticated', "
                "'public.flowstate_sync_push_v1(jsonb)', 'EXECUTE');") == "f"
-    assert sql("SELECT count(*) FROM flowstate_sync.pilot_accounts;") == "1"
+    assert sql("SELECT user_id FROM flowstate_sync.pilot_accounts;") == B
+    stage("switch", "--pilot-user", B, "--control-user", A, *args[4:], success=False)
     assert sql("SELECT count(*) FROM public.tasks;") == "2"
     print("FLOW39_ROLLOUT_LIMITS_OK", flush=True)
 
@@ -125,7 +130,9 @@ def main():
         ctl = [pg / "pg_ctl", "-D", data, "-w"]
         sp.run([pg / "initdb", "-D", data, "-U", "postgres", "--auth=trust", "--encoding=UTF8", "--locale=C"],
                check=True, stdout=sp.DEVNULL, timeout=30)
-        sp.run([*ctl, "-l", root / "server.log", "-o", f"-h '' -k {root} -p 55483", "start"],
+        sp.run([*ctl, "-l", root / "server.log", "-o",
+                f"-h '' -k {root} -p 55483 -c log_min_messages=error -c logging_collector=off -c log_destination=stderr",
+                "start"],
                check=True, stdout=sp.DEVNULL, timeout=30)
         try:
             check_fixture(pg, root)

@@ -138,6 +138,16 @@ pub(crate) struct Auth {
     remote_revoked: Option<bool>,
 }
 
+impl Drop for Auth {
+    fn drop(&mut self) {
+        self.sync_cancel.send_replace(true);
+        if let Some(lease) = &self.lease {
+            // A duplicated or inherited descriptor can outlive the auth owner.
+            let _ = lease.unlock();
+        }
+    }
+}
+
 enum PackagedCloud {
     Offline,
     Test {

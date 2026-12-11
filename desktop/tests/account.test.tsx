@@ -93,6 +93,27 @@ describe("FLOW-34 account", () => {
     expect(screen.queryByText("Связать текущие локальные данные с аккаунтом")).toBeNull();
   });
 
+  it("requests a recovery code and returns to sign-in after updating the password", async () => {
+    handlers.request_password_recovery = () => undefined;
+    handlers.reset_password_with_code = () => undefined;
+    const user = await start();
+    await user.click(await screen.findByRole("button", { name: "Восстановить пароль" }));
+    await user.type(screen.getByLabelText("Email аккаунта"), "student@example.test");
+    await user.click(screen.getByRole("button", { name: "Отправить код" }));
+    expect(ipc).toHaveBeenCalledWith("request_password_recovery", {
+      input: { email: "student@example.test" },
+    });
+    await user.type(await screen.findByLabelText("Код из письма"), "012345");
+    await user.type(screen.getByLabelText("Новый пароль"), "new fixture password");
+    await user.click(screen.getByRole("button", { name: "Сменить пароль" }));
+    await screen.findByText("Пароль изменён. Войдите с новым паролем.");
+    expect(ipc).toHaveBeenCalledWith("reset_password_with_code", {
+      input: { email: "student@example.test", code: "012345", password: "new fixture password" },
+    });
+    expect(screen.getByRole("button", { name: "Войти" })).toBeTruthy();
+    expect(ipc.mock.calls.some(([command]) => command === "sign_in")).toBe(false);
+  });
+
   it("isolates old task responses and requests both datasets with the new profile revision", async () => {
     let finishOld!: (result: Task[]) => void;
     handlers.list_tasks = (args) => args?.profileRevision

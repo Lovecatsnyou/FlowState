@@ -52,6 +52,8 @@ fn main() {
         "get_auth_status",
         "sign_in",
         "sign_up",
+        "request_password_recovery",
+        "reset_password_with_code",
         "refresh_auth_session",
         "link_guest_profile",
         "use_account_profile",

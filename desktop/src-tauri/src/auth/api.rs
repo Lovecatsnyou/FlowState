@@ -41,6 +41,8 @@ pub(super) trait AuthApi: Send {
     fn rotate(&self, token: &str) -> Result<Tokens, AuthError>;
     fn user(&self, token: &str) -> Result<User, AuthError>;
     fn logout(&self, token: &str) -> Result<(), AuthError>;
+    fn request_recovery(&self, email: &str) -> Result<(), AuthError>;
+    fn reset_password(&self, credentials: Credentials, code: &str) -> Result<(), AuthError>;
     fn sync_endpoint(&self) -> Option<Endpoint> {
         None
     }
@@ -124,6 +126,7 @@ impl Supabase {
                 .and_then(Value::as_str)
             {
                 Some("invalid_credentials") => AuthError::InvalidCredentials,
+                Some("otp_expired" | "otp_disabled") => AuthError::InvalidRecoveryCode,
                 Some("email_not_confirmed") => AuthError::EmailUnconfirmed,
                 Some("email_exists" | "user_already_exists") => AuthError::AccountExists,
                 Some("validation_failed" | "weak_password" | "email_address_invalid") => {
@@ -247,6 +250,32 @@ impl AuthApi for Supabase {
                 .bearer_auth(token),
         )?;
         Ok(())
+    }
+
+    fn request_recovery(&self, email: &str) -> Result<(), AuthError> {
+        self.send(self.client.post(self.url("/auth/v1/recover")).json(&json!({
+            "email": email,
+        })))?;
+        Ok(())
+    }
+
+    fn reset_password(&self, credentials: Credentials, code: &str) -> Result<(), AuthError> {
+        let response = self.send(self.client.post(self.url("/auth/v1/verify")).json(&json!({
+            "type": "recovery",
+            "email": credentials.email,
+            "token": code,
+        })))?;
+        let tokens = tokens(response)?;
+        let result = self.send(
+            self.client
+                .put(self.url("/auth/v1/user"))
+                .bearer_auth(&tokens.access)
+                .json(&json!({ "password": credentials.password })),
+        );
+        // The verification session only authorizes this password change.
+        // Discard both tokens even if the request or best-effort revoke failed.
+        let _ = self.logout(&tokens.access);
+        result.map(|_| ())
     }
 }
 

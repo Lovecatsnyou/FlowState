@@ -20,6 +20,7 @@ struct FakeApi {
     verify_fault: Mutex<Option<AuthError>>,
     rotate_count: Mutex<u32>,
     logout_count: Mutex<u32>,
+    recovery_count: Mutex<u32>,
 }
 fn issued(refresh: &str) -> Tokens {
     Tokens {
@@ -65,6 +66,17 @@ impl AuthApi for Arc<FakeApi> {
             return Err(error);
         }
         *self.logout_count.lock().unwrap() += 1;
+        Ok(())
+    }
+    fn request_recovery(&self, email: &str) -> Result<(), AuthError> {
+        assert_eq!(email, "student@example.test");
+        *self.recovery_count.lock().unwrap() += 1;
+        Ok(())
+    }
+    fn reset_password(&self, credentials: Credentials, code: &str) -> Result<(), AuthError> {
+        assert_eq!(credentials.email, "student@example.test");
+        assert_eq!(code, "123456");
+        *self.recovery_count.lock().unwrap() += 1;
         Ok(())
     }
 }
@@ -118,6 +130,34 @@ fn service(path: &Path, api: &Arc<FakeApi>, vault: &Arc<FakeVault>) -> Auth {
         storage_warning: false,
         remote_revoked: None,
     }
+}
+
+#[test]
+fn password_recovery_does_not_activate_a_session_or_change_the_local_profile() {
+    let path = tempdir().unwrap();
+    let api = Arc::default();
+    let vault = Arc::default();
+    let mut auth = service(path.path(), &api, &vault);
+    auth.request_recovery(RecoveryRequest {
+        email: " student@example.test ".into(),
+    })
+    .unwrap();
+    let input = |code: &str| RecoveryInput {
+        email: "student@example.test".into(),
+        code: code.into(),
+        password: "replacement fixture password".into(),
+    };
+    assert_eq!(
+        auth.reset_password(input("abcdef")),
+        Err(AuthError::InvalidRecoveryCode)
+    );
+    auth.reset_password(input("123456")).unwrap();
+    assert_eq!(*api.recovery_count.lock().unwrap(), 2);
+    assert!(auth.session.is_none());
+    assert!(vault.load().unwrap().is_none());
+    let status = auth.status().unwrap();
+    assert_eq!(status.profile_revision, 0);
+    assert_eq!(status.local_profile, "guest");
 }
 fn credentials() -> AuthInput {
     AuthInput {

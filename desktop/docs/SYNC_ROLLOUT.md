@@ -27,7 +27,7 @@
 
 ## Локальная пилотная сборка Linux
 
-Для закрытого пилота на Debian 13 x86_64 можно собрать RPM и исполняемый файл из проверенного коммита до интеграции ветки. [Локальный сценарий](../scripts/build-linux-pilot.sh) использует существующую production-конфигурацию Tauri и URL `https://vmrraxukhbhqbhffjazz.supabase.co`. Правила защищённого GitHub workflow сохраняются. Обычные CI-артефакты предназначены для автономного режима.
+Для закрытого пилота на Fedora или Debian x86_64 можно собрать RPM и исполняемый файл из проверенного коммита до интеграции ветки. [Локальный сценарий](../scripts/build-linux-pilot.sh) использует существующую production-конфигурацию Tauri и URL `https://vmrraxukhbhqbhffjazz.supabase.co`. Правила защищённого GitHub workflow сохраняются. Обычные CI-артефакты RC.3 используют режим developer без встроенного проекта. Production-пакеты собираются отдельно.
 
 Понадобятся Rust 1.100.1, Node.js 22.12+ и Linux-библиотеки из [desktop-setup](../../.github/actions/desktop-setup/action.yml). Сценарий берёт исходники через `git archive` по полному SHA, использует lock-файлы и компилирует с публичным publishable или legacy anon ключом рабочего проекта. Он использует отдельное окружение сборки. Пароль базы, service-role или secret key, токены пользователей и GitHub для сборки не требуются.
 

@@ -25,13 +25,13 @@ on:
   workflow_dispatch:
     inputs:
       cloud_mode:
-        description: Choose offline, isolated test, or a separately approved production build
+        description: Choose developer, isolated test, or a separately approved production build
         type: choice
         options:
-          - offline
+          - developer
           - test
           - production
-        default: offline
+        default: developer
       confirm_production:
         description: Request a production build from develop/desktop after rollout approval
         type: boolean
@@ -78,7 +78,7 @@ jobs:
     name: Packages / ${{ matrix.os }} ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     env:
-      PACKAGED_CLOUD_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.cloud_mode == 'test' && 'test' || 'offline' }}
+      PACKAGED_CLOUD_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.cloud_mode == 'test' && 'test' || 'developer' }}
     timeout-minutes: 45
     strategy: &package_matrix
       fail-fast: false

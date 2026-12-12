@@ -45,27 +45,37 @@ def verify_packages(directory, info, suffixes):
 
 
 def stage_release(artifacts, output, commit, version, cloud_mode):
-    output.mkdir()
-    platforms = {}
-    rpm_name = None
+    bundles = {}
     for directory in sorted(artifacts.iterdir()):
         info = json.loads((directory / "BUILD_INFO.json").read_text(encoding="utf-8"))
         target = info["target"]
-        os_name, arch, label, suffixes = PLATFORMS[target]
+        if target not in PLATFORMS or target in bundles:
+            raise ValueError(f"Unexpected or duplicate target in {directory.name}")
+        os_name, arch, _, suffixes = PLATFORMS[target]
         identity = (info["product"], info["version"], info["commit"], info["cloudMode"], info["os"], info["arch"])
-        if identity != ("FlowState", version, commit, cloud_mode, os_name, arch) or target in platforms:
+        if identity != ("FlowState", version, commit, cloud_mode, os_name, arch):
             raise ValueError(f"Incorrect build identity in {directory.name}")
-        names = verify_packages(directory, info, suffixes)
+        bundles[target] = directory, verify_packages(directory, info, suffixes)
+
+    missing = PLATFORMS.keys() - bundles.keys()
+    if cloud_mode == "production" and missing:
+        raise ValueError(f"Missing production targets: {', '.join(sorted(missing))}")
+    linux_target = "x86_64-unknown-linux-gnu"
+    if linux_target not in bundles:
+        raise ValueError("The Fedora-tested Linux artifact is required")
+
+    output.mkdir()
+    platforms = {}
+    for target, (directory, names) in bundles.items():
+        _, _, label, _ = PLATFORMS[target]
         archive = f"FlowState-{version}-{label}.zip"
         with zipfile.ZipFile(output / archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
             for name in [*names, "BUILD_INFO.json", "SHA256SUMS"]:
                 bundle.write(directory / name, name)
         platforms[target] = {"asset": archive, "packages": names}
-        if os_name == "linux":
-            rpm_name = next(name for name in names if name.endswith(".rpm"))
-            shutil.copyfile(directory / rpm_name, output / rpm_name)
-    if rpm_name is None:
-        raise ValueError("The Fedora-tested Linux artifact is required")
+    linux_directory, linux_packages = bundles[linux_target]
+    rpm_name = next(name for name in linux_packages if name.endswith(".rpm"))
+    shutil.copyfile(linux_directory / rpm_name, output / rpm_name)
     metadata = {
         "product": "FlowState", "version": version, "commit": commit, "cloudMode": cloud_mode,
         "platforms": platforms, "fedoraRpm": rpm_name,

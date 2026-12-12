@@ -245,7 +245,7 @@ jobs:
           compression-level: 0
 
   prerelease:
-    if: always() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/tags/desktop-v1.0.0-rc.3' && needs.check-production-request.result == 'success'
+    if: github.event_name == 'push' && github.ref == 'refs/tags/desktop-v1.0.0-rc.3' && needs.check-production-request.result == 'success' && needs.package-production.result == 'success'
     needs: [check-production-request, package-production]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -260,6 +260,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: ${{ runner.temp }}/desktop-packages
+          pattern: FlowState-*-production
 
       - name: Verify and stage release assets
         shell: bash

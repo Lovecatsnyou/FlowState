@@ -1,13 +1,16 @@
 """Test the restore plan and SQL runner on a synthetic archive in a private local PostgreSQL."""
 import copy
 from contextlib import redirect_stderr
+import hashlib
 import io
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess as sp
 import sys
 import tempfile
+from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 from pilot import SCHEMA
@@ -39,6 +42,7 @@ def check_guards():
             else:
                 raise AssertionError("Unsafe options were accepted")
     assert runner.parse_args(["archive.dump.gpg"]).tasks == 21
+    assert runner.parse_args(["--snapshot", "/mnt/new"]).snapshot == Path("/mnt/new")
     container = {
         "Name": "/" + runner.CONTAINER, "State": {"Running": True, "Paused": False},
         "HostConfig": {"NetworkMode": "none", "LogConfig": {"Type": "none"}, "RestartPolicy": {"Name": "no"}},
@@ -57,9 +61,69 @@ def check_guards():
     invalid = copy.deepcopy(container)
     invalid["Mounts"][0]["Source"] = "/tmp"
     expect_stop(lambda: runner.container_pgdata(invalid, digest))
+    fresh = copy.deepcopy(container)
+    directory = runner.VAULT / "flow41-test" / "pgdata"
+    fresh["Name"] = "/flowstate-rehearsal-flow41-test"
+    fresh["Mounts"][0].update(Source=str(directory), Mode="Z")
+    assert runner.container_pgdata(fresh, digest, fresh["Name"][1:], directory) == runner.PGDATA
+    fresh["Mounts"][0]["Mode"] = "z"
+    expect_stop(lambda: runner.container_pgdata(fresh, digest, fresh["Name"][1:], directory))
     expect_stop(lambda: runner.restore_plan("3; 0 0 FOREIGN TABLE public unknown postgres"))
     expect_stop(lambda: runner.restore_plan("7; 0 0 TABLE public tasks postgres"))
     print("Preflight guards: digest, mounts, network, logs, restart and TOC.")
+
+
+def check_snapshot_checksum():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        counts = {"tasks": {"total": 2}, "study_preferences": {"total": 1},
+                  "duplicate_task_ids": 0, "duplicate_preferences_owners": 0}
+        files = {"flowstate.dump": b"synthetic test archive",
+                 "production_aggregates.json": json.dumps(counts).encode()}
+        digest = hashlib.sha256(files["flowstate.dump"]).hexdigest()
+        files["flowstate.dump.sha256"] = f"{digest}  flowstate.dump\n".encode()
+        files["RECOVERY_POINT.json"] = json.dumps({
+            "archiveSha256": digest, "dumpClientVersion": "17.9",
+            "aggregatesSha256": hashlib.sha256(files["production_aggregates.json"]).hexdigest(),
+        }).encode()
+        for name, payload in files.items():
+            path = root / name
+            path.write_bytes(payload)
+            path.chmod(0o600)
+
+        def inspect():
+            with runner.verified_snapshot(root, root) as (archive, expected, actual):
+                assert (archive.read(), expected, actual) == (files["flowstate.dump"], (2, 1), digest)
+
+        with patch.object(runner, "verify_vault_directory"):
+            inspect()
+            for name in ("flowstate.dump", "production_aggregates.json", "flowstate.dump.sha256"):
+                path = root / name
+                path.write_bytes(b"modified")
+                expect_stop(inspect)
+                path.write_bytes(files[name])
+            (root / "flowstate.dump").chmod(0o644)
+            expect_stop(inspect)
+        print("Fresh archive guard: matching checksums required; tampering and broad permissions refused.")
+
+
+def check_fresh_container():
+    with tempfile.TemporaryDirectory(prefix="flow41-") as tmp:
+        root = Path(tmp)
+        with patch.object(runner, "verify_vault_directory"), \
+                patch.object(runner, "probe", side_effect=["image", "fresh-id", "fresh-id"]) as probe, \
+                patch.object(runner, "verify_container", return_value=("fresh-id", runner.PGDATA)), \
+                patch.object(runner.sp, "run", return_value=sp.CompletedProcess([], 0)) as run:
+            with runner.fresh_container(root) as result:
+                assert result == ("fresh-id", runner.PGDATA)
+            create = probe.call_args_list[1].args
+            assert f"{root / 'pgdata'}:{runner.PGDATA}:Z" in create
+            for option, value in (("--network", "none"), ("--log-driver", "none"),
+                                  ("--restart", "no"), ("--pull", "never")):
+                assert create[create.index(option) + 1] == value
+            assert "--privileged" not in create
+            assert run.call_args.args[0][-1] == "fresh-id"
+            assert (root / "pgdata").is_dir()
 
 
 def test_archive(bindir, root):
@@ -94,7 +158,20 @@ def test_archive(bindir, root):
     expected_guard = "t" if psql("SHOW server_version_num;") == "170012" else "f"
     assert psql(runner.ISOLATED_DATABASE, runner.DATABASE) == expected_guard
     assert psql(runner.EMPTY_DATABASE, runner.DATABASE) == "t"
-    call("psql", *socket, "-d", runner.DATABASE, "-Xq", "-v", "ON_ERROR_STOP=1", "-1", "-f", rendered)
+    class RestoreFixture(runner.LocalRun):
+        def psql(self, sql, phase, *, file=None, atomic=False):
+            if file is None and not atomic:
+                return psql(sql, runner.DATABASE)
+            flags = ["-1"] if atomic else []
+            sp.run([bindir / "psql", *socket, "-d", runner.DATABASE, "-Xq", "-v", "ON_ERROR_STOP=1",
+                    *flags, "-f", "-"], stdin=file,
+                   input=None if file else sql.encode(), check=True, timeout=30)
+
+    if psql("SHOW server_version_num;").startswith("17"):
+        with archive.open("rb") as file:
+            RestoreFixture(root, "synthetic", str(bindir / "pg_restore")).restore(file)
+    else:
+        call("psql", *socket, "-d", runner.DATABASE, "-Xq", "-v", "ON_ERROR_STOP=1", "-1", "-f", rendered)
     assert psql(runner.EMPTY_DATABASE, runner.DATABASE) == "f"
     audit = (SUPABASE / "audit/production_aggregates.sql").read_text()
     assert psql("SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'auth.users'::regclass;",
@@ -159,7 +236,10 @@ def test_archive(bindir, root):
 
 def main():
     check_guards()
-    bindir = Path(sp.check_output(["pg_config", "--bindir"], text=True).strip())
+    check_snapshot_checksum()
+    check_fresh_container()
+    bindir = Path(os.environ["FLOWSTATE_TEST_PG_BIN"]) if "FLOWSTATE_TEST_PG_BIN" in os.environ else \
+        Path(sp.check_output(["pg_config", "--bindir"], text=True).strip())
     with tempfile.TemporaryDirectory(prefix="flow39-rehearsal-test-") as directory:
         root = Path(directory)
         data = root / "pgdata"

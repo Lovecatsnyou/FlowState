@@ -7,12 +7,15 @@ import math
 import os
 from pathlib import Path
 import re
+import resource
 import select
 import statistics
 import subprocess
 import sys
 from urllib.parse import parse_qs, urlsplit
 
+from pg_archive_client import archive_tool
+from rehearsal.vault import VAULT, RehearsalError, verify_encrypted_vault, verify_vault_directory
 from rollout import ARTIFACTS, ROOT, reviewed_sql
 
 AUDITS = ("production_metadata", "production_aggregates", "tasks_privilege_sources")
@@ -28,11 +31,13 @@ def audit_body(name):
     return "\n".join(lines[start + 1:-1]) + "\n"
 
 
-def snapshot(destination, service):
+def snapshot(destination, service, pg_bin=None):
     if not re.fullmatch(r"[A-Za-z0-9_-]+", service):
         raise ValueError("Use a named libpq service")
     if destination.resolve().is_relative_to(ROOT.parents[1]):
         raise ValueError("Choose a new directory outside the repository on the owner's encrypted volume")
+    pg_dump, client_version = archive_tool("pg_dump", pg_bin)
+    pg_restore, _ = archive_tool("pg_restore", pg_bin)
     for name in ARTIFACTS:
         reviewed_sql(name)
     audits = "".join(map(audit_body, AUDITS))
@@ -51,7 +56,8 @@ SET LOCAL idle_in_transaction_session_timeout = '6min';
 SELECT jsonb_build_object(
   'snapshot', pg_export_snapshot(),
   'capturedAt', to_char(transaction_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
-  'serverVersion', current_setting('server_version')
+  'serverVersion', current_setting('server_version'),
+  'tls', (SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid())
 );
 """)
                 keeper.stdin.flush()
@@ -61,10 +67,12 @@ SELECT jsonb_build_object(
                 if not line:
                     raise ValueError("Unable to export the snapshot; inspect the private log")
                 manifest = json.loads(line)
+                if manifest.pop("tls") is not True:
+                    raise ValueError("The selected libpq service must connect over TLS")
                 snapshot_id = manifest.pop("snapshot")
                 if not re.fullmatch(r"[0-9A-Fa-f]+-[0-9A-Fa-f]+-[0-9]+", snapshot_id):
                     raise ValueError("Invalid PostgreSQL snapshot identifier")
-                subprocess.run(["pg_dump", "--no-password", "--dbname", connection,
+                subprocess.run([pg_dump, "--no-password", "--dbname", connection,
                                 "--format=custom", "--schema=public", "--schema=auth",
                                 f"--snapshot={snapshot_id}", f"--file={partial}"],
                                check=True, stderr=log, timeout=300)
@@ -74,7 +82,7 @@ SELECT jsonb_build_object(
             finally:
                 if keeper.poll() is None:
                     keeper.kill()
-        contents = subprocess.check_output(["pg_restore", "--list", partial],
+        contents = subprocess.check_output([pg_restore, "--list", partial],
                                            stderr=log, text=True, encoding="utf-8", timeout=30)
 
     reports = list(map(json.loads, stdout.splitlines()))
@@ -85,13 +93,17 @@ SELECT jsonb_build_object(
             if not re.search(rf"^\d+; \d+ \d+ {kind} {schema} {table} ", contents, re.MULTILINE):
                 raise ValueError(f"Archive TOC is missing {kind} {schema}.{table}")
     for name, report in zip(AUDITS, reports, strict=True):
-        (destination / f"{name}.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        data = (json.dumps(report, indent=2) + "\n").encode("utf-8")
+        (destination / f"{name}.json").write_bytes(data)
+        if name == "production_aggregates":
+            manifest["aggregatesSha256"] = hashlib.sha256(data).hexdigest()
     (destination / "flowstate.contents").write_text(contents, encoding="utf-8")
     digest = hashlib.sha256()
     with partial.open("rb") as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     manifest["archiveSha256"] = digest.hexdigest()
+    manifest["dumpClientVersion"] = client_version
     partial.rename(archive)
     (destination / "flowstate.dump.sha256").write_text(
         f"{manifest['archiveSha256']}  {archive.name}\n", encoding="utf-8")
@@ -135,13 +147,18 @@ def main():
     recovery = commands.add_parser("snapshot", help="make a read-only audit and recovery point from one PostgreSQL snapshot")
     recovery.add_argument("destination", type=Path)
     recovery.add_argument("--service", default="flowstate-production-readonly")
+    recovery.add_argument("--pg-bin", type=Path, help="directory containing pg_dump and pg_restore 17")
     timings = commands.add_parser("baseline", help="summarize a local browser capture without printing requests or credentials")
     timings.add_argument("har", type=Path)
     timings.add_argument("--web-origin", default="http://127.0.0.1:3000")
     args = parser.parse_args()
     try:
         if args.command == "snapshot":
-            snapshot(args.destination, args.service)
+            resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+            destination = args.destination.absolute()
+            verify_encrypted_vault()
+            verify_vault_directory(destination.parent, VAULT)
+            snapshot(destination, args.service, args.pg_bin)
         else:
             result = baseline(args.har, args.web_origin)
             print(json.dumps(result, indent=2))
@@ -149,7 +166,7 @@ def main():
     except (KeyError, TypeError, json.JSONDecodeError, subprocess.SubprocessError, OSError):
         print("FLOW41_PREFLIGHT_ERROR: check local tools, input format and any private snapshot log", file=sys.stderr)
         return 1
-    except ValueError as error:
+    except (RehearsalError, ValueError) as error:
         print(f"FLOW41_PREFLIGHT_ERROR: {error}", file=sys.stderr)
         return 1
     return 0

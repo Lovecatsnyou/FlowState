@@ -1,24 +1,30 @@
 """Owner-operated SQL rehearsal. The Docker and GPG path is for the local encrypted vault."""
 import argparse
+from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import resource
+import stat
 import subprocess as sp
 import sys
 import tempfile
+import time
 
 SUPABASE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUPABASE))
 sys.dont_write_bytecode = True
 from prepare_pilot import statements
+from pg_archive_client import archive_tool
+from rehearsal.vault import VAULT, RehearsalError, probe, require, verify_encrypted_vault, verify_vault_directory
 
-VAULT = Path("/mnt/flowstate-rehearsal")
 CONTAINER = "flowstate-rehearsal-db"
 DATABASE = "flowstate_rehearsal"
 IMAGE_DIGEST = "sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9"
-PG_RESTORE = "/usr/lib/postgresql/17/bin/pg_restore"
+IMAGE = "docker.io/library/postgres@" + IMAGE_DIGEST
+PGDATA = "/var/lib/postgresql/data"
 DOCKER = ["docker", "--host", "unix:///var/run/docker.sock"]
 REQUIRED_TABLES = {("auth", "users"), ("public", "tasks"), ("public", "study_preferences")}
 SQL = Path(__file__).with_name("verify.sql")
@@ -46,40 +52,12 @@ SELECT NOT EXISTS (SELECT FROM pg_namespace
 """
 
 
-class RehearsalError(Exception):
-    pass
-
-
-def require(condition, message):
-    if not condition:
-        raise RehearsalError(message)
-
-
-def probe(*cmd):
-    result = sp.run(cmd, check=False, capture_output=True, text=True, timeout=30)
-    require(result.returncode == 0, f"Не удалось проверить {cmd[0]}.")
-    return result.stdout.strip()
-
-
-def verify_vault():
-    mount = json.loads(probe("findmnt", "--json", "--mountpoint", str(VAULT),
-                             "--output", "TARGET,SOURCE,FSTYPE"))["filesystems"]
-    require(len(mount) == 1 and mount[0]["target"] == str(VAULT)
-            and mount[0]["fstype"] == "ext4", "Нужна точная точка монтирования vault ext4.")
-    source = mount[0]["source"]
-    require(source.startswith("/dev/") and probe("lsblk", "-dn", "-o", "TYPE", source) == "crypt",
-            "Точка монтирования должна находиться на устройстве dm-crypt.")
-    pgdata = VAULT / "pgdata"
-    require(pgdata.is_dir() and pgdata.resolve() == pgdata
-            and probe("findmnt", "-rn", "--target", str(pgdata), "-o", "TARGET") == str(VAULT),
-            "Каталог PGDATA должен находиться на том же зашифрованном томе.")
-    require(len(Path("/proc/swaps").read_text().splitlines()) == 1, "Требуется отсутствие swap.")
-
-
-def container_pgdata(info, digests):
+def container_pgdata(info, digests, name=CONTAINER, directory=None):
+    fresh = directory is not None
+    directory = VAULT / "pgdata" if directory is None else directory
     host, state = info["HostConfig"], info["State"]
     mounts = info["Mounts"]
-    require(info["Name"] == f"/{CONTAINER}" and state["Running"] and not state["Paused"],
+    require(info["Name"] == f"/{name}" and state["Running"] and not state["Paused"],
             "Требуется работающий выделенный контейнер.")
     require(any(digest.rsplit("@", 1) == [name, IMAGE_DIGEST] for digest in digests
                 for name in ("postgres", "docker.io/library/postgres")),
@@ -87,19 +65,102 @@ def container_pgdata(info, digests):
     require(host["NetworkMode"] == "none" and not host.get("PortBindings")
             and host["LogConfig"]["Type"] == "none" and host["RestartPolicy"]["Name"] == "no"
             and not host.get("Privileged") and not state.get("Restarting")
-            and host.get("PidMode") != "host"
+            and host.get("PidMode") != "host" and host.get("IpcMode") != "host"
             and set(info["NetworkSettings"]["Networks"]) <= {"none"},
             "Изоляция сети, логов или перезапуска контейнера не соответствует заданию.")
     require(len(mounts) == 1 and mounts[0]["Type"] == "bind"
-            and mounts[0]["Source"] == str(VAULT / "pgdata") and mounts[0]["RW"],
+            and mounts[0]["Source"] == str(directory) and mounts[0]["RW"],
             "Разрешён только bind mount выделенного каталога PGDATA.")
+    if fresh:
+        require("Z" in mounts[0].get("Mode", "").split(",")
+                and "label=disable" not in (host.get("SecurityOpt") or []),
+                "Новый PGDATA должен использовать приватную метку SELinux.")
     return mounts[0]["Destination"]
 
 
-def verify_container():
-    info, = json.loads(probe(*DOCKER, "container", "inspect", CONTAINER))
+def verify_container(name=CONTAINER, directory=None):
+    info, = json.loads(probe(*DOCKER, "container", "inspect", name))
     digests = json.loads(probe(*DOCKER, "image", "inspect", "--format", "{{json .RepoDigests}}", info["Image"]))
-    return info["Id"], container_pgdata(info, digests or [])
+    return info["Id"], container_pgdata(info, digests or [], name, directory)
+
+
+@contextmanager
+def fresh_container(work):
+    directory = work / "pgdata"
+    directory.mkdir(mode=0o700)
+    verify_vault_directory(directory)
+    name = f"flowstate-rehearsal-{work.name}"
+    probe(*DOCKER, "image", "inspect", IMAGE)
+    container_id = probe(
+        *DOCKER, "create", "--name", name, "--network", "none", "--log-driver", "none",
+        "--restart", "no", "--pull", "never", "--platform", "linux/amd64",
+        "--volume", f"{directory}:{PGDATA}:Z", "--env", f"POSTGRES_DB={DATABASE}",
+        "--env", "POSTGRES_HOST_AUTH_METHOD=trust", IMAGE,
+        "-c", "listen_addresses=", "-c", "logging_collector=off", "-c", "log_destination=stderr",
+    )
+    (work / "container-id").write_text(container_id + "\n", encoding="utf-8")
+    try:
+        probe(*DOCKER, "start", container_id)
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            ready = sp.run([
+                *DOCKER, "exec", "--user", "postgres", container_id, "sh", "-ec",
+                'test "$(cat /proc/1/comm)" = postgres && pg_isready -q -h /var/run/postgresql -U postgres',
+            ], stdout=sp.DEVNULL, stderr=sp.DEVNULL, timeout=5, check=False)
+            if ready.returncode == 0:
+                break
+            time.sleep(1)
+        else:
+            raise RehearsalError("Новый PostgreSQL не открыл Unix-сокет за 60 секунд.")
+        inspected_id, pgdata = verify_container(name, directory)
+        require(inspected_id == container_id and pgdata == PGDATA, "Изменилась цель новой репетиции.")
+        yield container_id, pgdata
+    finally:
+        stopped = sp.run([*DOCKER, "stop", "--time", "10", container_id],
+                         stdout=sp.DEVNULL, stderr=sp.DEVNULL, timeout=20, check=False)
+        if stopped.returncode:
+            print(f"Проверьте остановку нового контейнера {name}.", file=sys.stderr)
+
+
+def private_file(path, vault):
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    stream = os.fdopen(descriptor, "rb")
+    try:
+        info = os.fstat(stream.fileno())
+        require(stat.S_ISREG(info.st_mode) and not info.st_mode & 0o077
+                and info.st_dev == vault.stat().st_dev,
+                "Файлы снимка должны быть закрытыми обычными файлами на устройстве vault.")
+    except BaseException:
+        stream.close()
+        raise
+    return stream
+
+
+@contextmanager
+def verified_snapshot(directory, vault=VAULT):
+    verify_vault_directory(directory, vault)
+    with private_file(directory / "RECOVERY_POINT.json", vault) as file:
+        manifest = json.load(file)
+    with private_file(directory / "flowstate.dump.sha256", vault) as file:
+        checksum = re.fullmatch(rb"([0-9a-f]{64})  flowstate\.dump\n?", file.read(129))
+    require(checksum is not None and checksum[1].decode() == manifest["archiveSha256"],
+            "SHA-256 архива в RECOVERY_POINT и файле проверки не совпадают.")
+    require(re.fullmatch(r"17\.\d+", manifest["dumpClientVersion"]), "Нужен свежий снимок от pg_dump 17.")
+    with private_file(directory / "production_aggregates.json", vault) as file:
+        data = file.read()
+    require(hashlib.sha256(data).hexdigest() == manifest["aggregatesSha256"],
+            "SHA-256 агрегатов не совпадает с точкой восстановления.")
+    counts = json.loads(data)
+    expected = tuple(counts[table]["total"] for table in ("tasks", "study_preferences"))
+    require(all(type(count) is int and count >= 0 for count in expected), "Некорректные счётчики снимка.")
+    verify_aggregates(counts, expected)
+    with private_file(directory / "flowstate.dump", vault) as archive:
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: archive.read(1024 * 1024), b""):
+            digest.update(chunk)
+        require(digest.hexdigest() == manifest["archiveSha256"], "SHA-256 файла flowstate.dump не совпадает.")
+        archive.seek(0)
+        yield archive, expected, digest.hexdigest()
 
 
 def restore_plan(contents):
@@ -161,9 +222,10 @@ def rehearsal_sql(expected):
 
 
 class LocalRun:
-    def __init__(self, path, container_id):
+    def __init__(self, path, container_id, pg_restore=None):
         self.path = path
         self.container_id = container_id
+        self.pg_restore = pg_restore
         self.log = path / "local-only.log"
 
     def run(self, args, phase, *, data=None, source=None, output=sp.PIPE, terminal=False):
@@ -209,7 +271,10 @@ class LocalRun:
         return counts
 
     def restore(self, archive):
-        dump, toc, rendered = (self.path / name for name in ("archive.dump", "restore.list", "restore.sql"))
+        if not isinstance(archive, Path):
+            self.restore_dump(archive)
+            return
+        dump = self.path / "archive.dump"
         home = self.path / "gnupg"
         home.mkdir(mode=0o700)
         # GPG uses the owner's terminal, never a secret argument or a passphrase file.
@@ -218,29 +283,42 @@ class LocalRun:
         try:
             self.run(["gpg", "--no-options", "--homedir", home, "--no-symkey-cache", "--pinentry-mode",
                       "loopback", "--output", dump, "--decrypt", archive], "расшифровка", terminal=True)
-            contents = self.run([PG_RESTORE, "--list", dump], "чтение TOC")
+            with dump.open("rb") as file:
+                self.restore_dump(file)
+        finally:
+            dump.unlink(missing_ok=True)
+
+    def restore_dump(self, archive):
+        toc, rendered = (self.path / name for name in ("restore.list", "restore.sql"))
+        try:
+            contents = self.run([self.pg_restore, "--list"], "чтение TOC", source=archive)
             plan, extensions = restore_plan(contents)
             toc.write_text(plan)
             available = set(self.psql("SELECT name FROM pg_available_extensions;", "проверка расширений").splitlines())
             require(extensions <= available, "В локальном образе не хватает расширений из TOC. Проверьте restore.list в vault.")
             self.psql(role_bootstrap(), "подготовка локальных ролей", atomic=True)
-            self.run([PG_RESTORE, "--use-list", toc, "--file", rendered, dump], "подготовка SQL")
+            archive.seek(0)
+            self.run([self.pg_restore, "--use-list", toc, "--file", rendered],
+                     "подготовка SQL", source=archive)
             with rendered.open("rb") as file:
                 self.psql("", "атомарное восстановление", file=file, atomic=True)
         finally:
-            dump.unlink(missing_ok=True)
             rendered.unlink(missing_ok=True)
 
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", nargs="?", type=Path, help="Локальный проверенный .dump.gpg")
+    parser.add_argument("--snapshot", type=Path, help="Каталог свежей точки восстановления на vault")
     parser.add_argument("--resume", action="store_true", help="Проверить восстановленный снимок без GPG и pg_restore")
+    parser.add_argument("--pg-bin", type=Path, help="каталог с pg_restore 17")
     parser.add_argument("--tasks", type=int)
     parser.add_argument("--preferences", type=int)
     options = parser.parse_args(argv)
-    if options.resume == (options.archive is not None):
-        parser.error("Укажите либо архив, либо --resume.")
+    if sum((options.resume, options.archive is not None, options.snapshot is not None)) != 1:
+        parser.error("Укажите архив, --snapshot или --resume.")
+    if options.snapshot is not None and (options.tasks is not None or options.preferences is not None):
+        parser.error("Для --snapshot счётчики берутся из проверенного отчёта того же снимка.")
     if options.resume and (options.tasks is None or options.preferences is None):
         parser.error("Для --resume укажите оба согласованных счётчика: --tasks и --preferences.")
     options.tasks = 21 if options.tasks is None else options.tasks
@@ -255,29 +333,45 @@ def main():
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     os.umask(0o077)
     try:
-        verify_vault()
-        container_id, pgdata = verify_container()
-        archive = None
-        if not options.resume:
-            require(" 17." in probe(PG_RESTORE, "--version"), "Требуется установленный pg_restore 17.")
-            require(options.archive.is_file() and options.archive.name.endswith(".dump.gpg"),
-                    "Укажите проверенный локальный архив .dump.gpg.")
-            archive = options.archive.resolve()
-        work = Path(tempfile.mkdtemp(prefix="flow39-", dir=VAULT))
-        os.environ["TMPDIR"] = str(work)
-        os.chdir(work)
-        print(f"Закрытый каталог репетиции: {work}", flush=True)
-        run = LocalRun(work, container_id)
-        counts = run.execute(pgdata, (options.tasks, options.preferences), archive=archive)
+        verify_encrypted_vault()
+        pg_restore = None if options.resume else archive_tool("pg_restore", options.pg_bin)[0]
+        if options.snapshot is not None:
+            with verified_snapshot(options.snapshot.absolute()) as (archive, expected, digest):
+                work = Path(tempfile.mkdtemp(prefix="flow41-", dir=VAULT))
+                os.environ["TMPDIR"] = str(work)
+                os.chdir(work)
+                print(f"Закрытый каталог репетиции: {work}", flush=True)
+                with fresh_container(work) as (container_id, pgdata):
+                    counts = LocalRun(work, container_id, pg_restore).execute(pgdata, expected, archive=archive)
+            result = {"snapshot_sha256": digest}
+        else:
+            counts = run_legacy(options, pg_restore)
+            result = {}
         print(json.dumps({"result": "FLOW39_SQL_REHEARSAL_OK", "aggregates": counts,
-                          "rollback_verified": True, "auth_postgrest_verified": False}, ensure_ascii=False))
-    except RehearsalError as err:
+                          "rollback_verified": True, "auth_postgrest_verified": False, **result}, ensure_ascii=False))
+    except (RehearsalError, ValueError) as err:
         print(str(err), file=sys.stderr)
         return 1
-    except (OSError, ValueError, TypeError, KeyError, sp.TimeoutExpired):
+    except (OSError, TypeError, KeyError, sp.TimeoutExpired):
         print("Репетиция остановлена. Проверьте локальный закрытый журнал, если он создан.", file=sys.stderr)
         return 1
     return 0
+
+
+def run_legacy(options, pg_restore):
+    verify_vault_directory(VAULT / "pgdata")
+    container_id, pgdata = verify_container()
+    archive = None
+    if not options.resume:
+        require(options.archive.is_file() and options.archive.name.endswith(".dump.gpg"),
+                "Укажите проверенный локальный архив .dump.gpg.")
+        archive = options.archive.resolve()
+    work = Path(tempfile.mkdtemp(prefix="flow39-", dir=VAULT))
+    os.environ["TMPDIR"] = str(work)
+    os.chdir(work)
+    print(f"Закрытый каталог репетиции: {work}", flush=True)
+    return LocalRun(work, container_id, pg_restore).execute(
+        pgdata, (options.tasks, options.preferences), archive=archive)
 
 
 if __name__ == "__main__":

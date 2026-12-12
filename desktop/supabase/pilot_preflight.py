@@ -87,8 +87,11 @@ SELECT jsonb_build_object(
     for name, report in zip(AUDITS, reports, strict=True):
         (destination / f"{name}.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     (destination / "flowstate.contents").write_text(contents, encoding="utf-8")
+    digest = hashlib.sha256()
     with partial.open("rb") as stream:
-        manifest["archiveSha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    manifest["archiveSha256"] = digest.hexdigest()
     partial.rename(archive)
     (destination / "flowstate.dump.sha256").write_text(
         f"{manifest['archiveSha256']}  {archive.name}\n", encoding="utf-8")

@@ -4,19 +4,43 @@
 
 ## Снять защищённую копию
 
-Для FLOW-41 владелец может снять архив и аудит одной командой. Настройте описанный ниже libpq service с TLS и приватным файлом пароля. Укажите новый каталог вне Git на зашифрованном томе.
+### Свежий снимок и SQL-репетиция на Fedora 45
 
-~~~bash
-python3 -B desktop/supabase/rollout.py check
-python3 -B desktop/supabase/pilot_preflight.py snapshot /путь/к/зашифрованному/новому-каталогу
+Выполняйте из корня актуальной ветки FLOW-41 в Fish. Существующий LUKS2 должен быть открыт и смонтирован в /mnt/flowstate-rehearsal. Подготовьте рабочий Direct hostname или hostname Session pooler из кнопки Connect в кабинете нужного проекта. Session pooler используется на порту 5432.
+
+~~~fish
+python3 -B desktop/supabase/fedora_rehearsal_setup.py clients
+set pg17 "$HOME/.local/share/flowstate/pg17/bin"
+python3 -B desktop/supabase/fedora_rehearsal_setup.py services --ca "$HOME/FlowState-Backup/prod-ca-2021.crt"
+sudo systemctl start docker
+set image (python3 -B desktop/supabase/fedora_rehearsal_setup.py image)
+sudo docker --host unix:///var/run/docker.sock pull --platform linux/amd64 "$image"
+swapon --show
+free -h
 ~~~
 
-Проверка SQL выполняется до подключения. Архив public и auth, метаданные, агрегаты и источники прав используют один PostgreSQL snapshot. При успехе появятся flowstate.dump, flowstate.dump.sha256, flowstate.contents, RECOVERY_POINT.json и три JSON отчёта. UTC и SHA-256 выводятся отдельно. При ошибке проверьте приватный журнал и остатки .partial на зашифрованном томе. Для новой попытки используйте новый каталог. Архив, TOC, журнал и HAR остаются у владельца. Для восстановления используйте новый изолированный экземпляр и ожидаемые счётчики из production_aggregates.json этого снимка.
+Для Session pooler добавьте к команде services параметр --host с точным hostname из кабинета. Сценарий services попросит пароль PostgreSQL в локальном терминале без эха. Он создаёт ~/.pg_service.conf и ~/.pgpass с режимом 0600, сохраняет пароль только в ~/.pgpass и отказывается перезаписывать существующие файлы. Оба сервиса используют TLS verify-full и выбранный CA. Сервис flowstate-production-readonly включает read-only на соединении. Сервис flowstate-production-owner оставьте для отдельно утверждённых изменений. Запуск services сам к Supabase не подключается.
 
-Ниже описан ручной вариант.
+Команда clients скачивает подписанные пакеты Fedora и распаковывает проверенные pg_dump и pg_restore 17 с приватной libpq в пользовательский каталог. Системный PostgreSQL 18.3 остаётся установленным. Используйте архивные утилиты 17 для всего цикла. [Fedora PostgreSQL 17](https://packages.fedoraproject.org/pkgs/postgresql17/postgresql17/) · [Совместимость pg_dump](https://www.postgresql.org/docs/17/app-pgdump.html)
+
+При активном swap проверка остановится до чтения снимка, даже если используется только zram. Решение принимает владелец после проверки свободной памяти. Если в swapon указан только /dev/zram0 и памяти достаточно, владелец может временно выполнить sudo swapoff /dev/zram0. SELinux остаётся включённым. Если Docker ещё не установлен, используются пакеты moby-engine и docker-cli.
+
+После того как swapon --show стал пустым, выполните:
+
+~~~fish
+set snapshot "/mnt/flowstate-rehearsal/flow41-snapshot-"(date -u +%Y%m%dT%H%M%SZ)
+sudo env PGSERVICEFILE="$HOME/.pg_service.conf" python3 -B desktop/supabase/pilot_preflight.py snapshot "$snapshot" --pg-bin "$pg17"
+and sudo python3 -B desktop/supabase/rehearsal/run.py --snapshot "$snapshot" --pg-bin "$pg17"
+~~~
+
+Первая команда проверяет восемь хешей SQL до подключения. Архив public и auth, метаданные, агрегаты и источники прав получены из одного PostgreSQL-снимка через проверяемый TLS. При успехе появятся flowstate.dump, flowstate.dump.sha256, flowstate.contents, RECOVERY_POINT.json и три JSON-отчёта. UTC и SHA-256 выводятся отдельно. Для новой попытки используйте новый каталог. На зашифрованном томе могут остаться приватный журнал и .partial при ошибке. Архив, TOC, журнал и пароли остаются у владельца.
+
+Вторая команда проверяет SHA-256 архива и агрегатов и создаёт новый flow41-* с отдельным PGDATA. Docker запускает PostgreSQL 17.12 из закреплённого образа без сети, с Unix-сокетом, без логов Docker и автоперезапуска. Флаг :Z применяет приватную SELinux-метку только к новому PGDATA. После выполнения контейнер останавливается. Новый PGDATA, закрытый отчёт и идентификатор контейнера сохраняются. Прежний PGDATA и старый контейнер используются только в прежнем режиме. Для подтверждения передайте UTC и SHA-256, обезличенные агрегаты и результат FLOW39_SQL_REHEARSAL_OK с rollback_verified.
+
+Ниже описан ручной вариант. Перед ним укажите в pg17 путь к каталогу с pg_dump и pg_restore 17.
 
 
-1. Создайте закрытый каталог на зашифрованном диске или томе вне Git. Установите `umask 077`. Используйте PostgreSQL-клиент версии не ниже сервера. Настройте сервис libpq `flowstate-production-readonly` на Direct connection или Session pooler с проверкой TLS. Храните пароль в приватном файле libpq с режимом 0600. Оставьте URL подключения, пароли, хеши, email и токены на машине владельца.
+1. Создайте закрытый каталог на зашифрованном диске или томе вне Git. Установите `umask 077`. Для репетиции на PostgreSQL 17 используйте pg_dump и pg_restore той же старшей версии. Настройте сервис libpq `flowstate-production-readonly` на Direct connection или Session pooler с проверкой TLS. Храните пароль в приватном файле libpq с режимом 0600. Оставьте URL подключения, пароли, хеши, email и токены на машине владельца.
 2. Зафиксируйте UTC-время, PostgreSQL, версию клиента и согласованный состав копии. Выполните [метаданные](../supabase/audit/production_metadata.sql), [агрегаты](../supabase/audit/production_aggregates.sql) и [источники прав](../supabase/audit/tasks_privilege_sources.sql). Сохраните результаты рядом с копией. Для сравнения точного числа строк согласуйте тихое окно или общий снимок. При активности базы учитывайте различие времени между запросами и архивом.
 3. Для репетиции FlowState создайте один логический снимок схем `public` и `auth` через `pg_dump`. DDL, владельцы, ACL и строки в архиве должны сохраниться. Схема `auth` содержит чувствительные данные. Архив хранится и открывается только на одобренной машине. Пример для локального защищённого каталога `flowstate-backup`:
 
@@ -26,8 +50,8 @@ cd /путь/к/зашифрованному/flowstate-backup
 PGSERVICE=flowstate-production-readonly psql -X -v ON_ERROR_STOP=1 \
   -c 'SELECT current_database(), version(), now();'
 PGSERVICE=flowstate-production-readonly PGOPTIONS='-c default_transaction_read_only=on' \
-  pg_dump --format=custom --schema=public --schema=auth --file=flowstate.dump
-pg_restore --list flowstate.dump > flowstate.contents
+  "$pg17/pg_dump" --format=custom --schema=public --schema=auth --file=flowstate.dump
+"$pg17/pg_restore" --list flowstate.dump > flowstate.contents
 sha256sum flowstate.dump > flowstate.dump.sha256
 ```
 
@@ -43,9 +67,9 @@ sha256sum -c flowstate.dump.sha256
 PGSERVICE=flowstate-local-restore psql -X -v ON_ERROR_STOP=1 \
   -c 'SELECT current_database(), inet_server_addr(), version();'
 # Сохранить стандартную схему public свежей базы и применить ACL из архива.
-pg_restore --list flowstate.dump |
+"$pg17/pg_restore" --list flowstate.dump |
   sed -E '/^[0-9]+; [0-9]+ [0-9]+ SCHEMA - public /s/^/; /' > flowstate.restore.list
-PGSERVICE=flowstate-local-restore pg_restore --dbname=service=flowstate-local-restore \
+PGSERVICE=flowstate-local-restore "$pg17/pg_restore" --dbname=service=flowstate-local-restore \
   --single-transaction --exit-on-error --use-list=flowstate.restore.list flowstate.dump
 ```
 
@@ -69,7 +93,7 @@ python3 -B desktop/supabase/rehearsal/run.py \
   /home/lovecatsnyou/FlowState-Backup/flowstate-20261208-164626-2260.dump.gpg
 ```
 
-Сценарий требует уже имеющегося у владельца доступа к локальному Docker. Он проверяет зашифрованное устройство, отсутствие swap, digest контейнера, единственный bind mount PGDATA, изоляцию и пустую БД `flowstate_rehearsal`. Дешифрование делает GPG владельца. Сценарий создаёт закрытый рабочий каталог на LUKS2 и удаляет временные открытые dump и SQL при штатном завершении и при обрабатываемой ошибке. TOC, лог диагностики и восстановленная БД остаются на зашифрованном томе. После аварийного завершения проверьте наличие временных файлов локально, прежде чем закрывать том. При восстановлении исполняются SQL-объекты из архива, поэтому используйте архив только известного происхождения. [Документация pg_restore](https://www.postgresql.org/docs/17/app-pgrestore.html)
+Режим GPG и --resume продолжают использовать прежний выделенный контейнер. Для GPG при наличии системного клиента 18 передайте --pg-bin с каталогом pg_restore 17 из инструкции Fedora. Сценарий требует уже имеющегося у владельца доступа к локальному Docker. Он проверяет зашифрованное устройство, отсутствие swap, digest контейнера, единственный bind mount PGDATA, изоляцию и пустую БД `flowstate_rehearsal`. Дешифрование делает GPG владельца. Сценарий создаёт закрытый рабочий каталог на LUKS2 и удаляет временные открытые dump и SQL при штатном завершении и при обрабатываемой ошибке. TOC, лог диагностики и восстановленная БД остаются на зашифрованном томе. После аварийного завершения проверьте наличие временных файлов локально, прежде чем закрывать том. При восстановлении исполняются SQL-объекты из архива, поэтому используйте архив только известного происхождения. [Документация pg_restore](https://www.postgresql.org/docs/17/app-pgrestore.html)
 
 Локально создаются только известные роли-заглушки Supabase без LOGIN, INHERIT и BYPASSRLS. Сначала проверяются расширения, перечисленные в TOC, затем восстанавливаются объекты и данные в одной транзакции с сохранением владельцев и ACL. Архив базы может не содержать роли, членства, расширения из внешней схемы и конфигурацию Supabase. При ошибке остановитесь и выясните причину по `local-only.log` внутри vault. Недостающую зависимость можно восстановить по проверенному SQL только в отдельном изолированном окружении. Для сравнения наследуемых грантов используйте отдельный [read-only аудит ролей](../supabase/audit/tasks_privilege_sources.sql). Заглушки их не воспроизводят. Не выкладывайте закрытые логи, TOC и архив.
 

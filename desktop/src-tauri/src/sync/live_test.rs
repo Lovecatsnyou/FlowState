@@ -177,6 +177,17 @@ fn exchanges_between_devices_with_a_real_supabase_gateway() {
     isolated.sync().unwrap();
     assert_eq!(b.title(&local.id).as_deref(), Some("Офлайн до входа"));
     assert!(isolated.title(&local.id).is_none());
+    // The local Web smoke test can create its fixture through Next.js before syncing.
+    if let Ok(web_title) = env::var("FLOWSTATE_SYNC_LIVE_WEB_TASK_TITLE") {
+        assert!(
+            a.records().iter().any(|row| row.title == web_title),
+            "the task created in local Web must reach Desktop SQLite"
+        );
+        assert!(
+            isolated.records().iter().all(|row| row.title != web_title),
+            "the other account must not receive the Web task"
+        );
+    }
     assert_eq!(
         store::active(b.data.path(), None).unwrap().status.pending,
         0,

@@ -91,6 +91,12 @@ jobs:
         # Browser-like component tests compete for CPU on hosted runners.
         run: npm run test -- --maxWorkers=2 --testTimeout=15000
 
+      - name: Test production release and pilot preflight helpers
+        if: runner.os == 'Linux'
+        run: |
+          python3 -B desktop/scripts/test_stage_release.py
+          python3 -B desktop/supabase/tests/preflight.py
+
       - name: Check Rust formatting
         working-directory: desktop/src-tauri
         run: cargo fmt --check

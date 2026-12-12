@@ -173,6 +173,11 @@ BEGIN
         new_row := to_jsonb(NEW);
         new_id := CASE WHEN entity_kind = 'task' THEN new_row->>'id' ELSE 'weekly' END;
     END IF;
+    IF entity_kind = 'preferences' THEN
+        -- The existing Web trigger can change only this timestamp on an otherwise identical upsert.
+        old_row := old_row - 'updated_at';
+        new_row := new_row - 'updated_at';
+    END IF;
     IF TG_OP = 'DELETE' OR (TG_OP = 'UPDATE' AND
         (OLD.user_id IS DISTINCT FROM NEW.user_id OR old_id IS DISTINCT FROM new_id)) THEN
         PERFORM flowstate_sync.append_change(OLD.user_id, entity_kind, old_id, old_row, true);

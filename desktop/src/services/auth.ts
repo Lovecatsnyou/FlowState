@@ -24,10 +24,19 @@ export function authRequest(command: AuthCommand, input?: AuthInput): Promise<Au
   return input ? invoke<AuthStatus>(command, { input }) : invoke<AuthStatus>(command);
 }
 
+export function requestPasswordRecovery(email: string): Promise<void> {
+  return invoke("request_password_recovery", { input: { email } });
+}
+
+export function resetPasswordWithCode(email: string, code: string, password: string): Promise<void> {
+  return invoke("reset_password_with_code", { input: { email, code, password } });
+}
+
 const messages: Record<string, string> = {
   configuration: "Проверьте конфигурацию проекта авторизации.",
   invalid_input: "Проверьте email и пароль.",
   invalid_credentials: "Неверный email или пароль.",
+  invalid_recovery_code: "Код неверный или истёк. Проверьте код или запросите новый.",
   email_unconfirmed: "Подтвердите адрес по ссылке из письма, затем войдите.",
   account_exists: "Такой аккаунт уже существует. Попробуйте войти.",
   rate_limited: "Слишком много запросов. Подождите и повторите попытку.",

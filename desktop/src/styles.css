@@ -537,3 +537,130 @@ h2 { line-height: 1.24; }
 .notification-fields .form-field {
   max-inline-size: 28rem;
 }
+
+/* Цвета со скриншота */
+:root {
+  --canvas: #edf3f5;
+  --surface: #ffffff;
+  --sidebar: #16494c;
+  --sidebar-active: #1da8a0;
+  --primary: #175c60;
+  --primary-hover: #11474a;
+  --primary-soft: #e6f4f4;
+  --accent: #1da8a0;
+  --danger: #d94848;
+  --line: #dce5ec;
+}
+
+.sidebar {
+  background: var(--sidebar);
+  color: #ffffff;
+  border-right: none;
+}
+.brand, .sidebar__mode { color: #ffffff; }
+.nav-item { color: rgba(255, 255, 255, 0.85); }
+.nav-item:hover { background: rgba(255, 255, 255, 0.09); color: #ffffff; }
+.nav-item[aria-current="page"] { background: var(--sidebar-active); color: #ffffff; }
+.sidebar__group { color: rgba(255, 255, 255, 0.55); }
+.sidebar__local { border-top-color: rgba(255, 255, 255, 0.15); color: rgba(255, 255, 255, 0.85); }
+
+/* График нагрузки по дням */
+.load-table { display: grid; gap: 14px; margin-top: 16px; }
+.load-row {
+  display: grid;
+  grid-template-columns: 88px 68px 1fr 82px;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+.load-row__date { font-weight: 550; color: var(--text); font-variant-numeric: tabular-nums; }
+.load-row__count { color: var(--muted); }
+.load-row__meter { display: grid; gap: 5px; }
+.load-row__minutes { font-size: 12px; font-weight: 600; color: var(--text); }
+.load-row__track { height: 5px; width: 100%; border-radius: 999px; background: #e3eaef; overflow: hidden; }
+.load-row__fill { height: 100%; border-radius: 999px; background: var(--accent); transition: width 0.25s ease; }
+.load-row__fill[data-overloaded="true"] { background: var(--danger); }
+.load-row__level { text-align: right; font-weight: 650; color: var(--text); }
+.load-row__level[data-overloaded="true"] { color: var(--danger); }
+
+/* Фикс вкладки «Аккаунт» — предотвращаем наложение заголовка на карточку */
+.account-page,
+[aria-labelledby="account-title"] {
+  display: grid;
+  gap: 20px;
+  align-content: start;
+}
+
+.account-page .page-header,
+[aria-labelledby="account-title"] .page-header {
+  position: static;
+  margin-bottom: 4px;
+  min-height: auto;
+  height: auto;
+}
+
+.account-page .task-panel,
+.account-page .app-card,
+[aria-labelledby="account-title"] .task-panel,
+[aria-labelledby="account-title"] .app-card {
+  position: static;
+  margin-top: 0;
+  padding: 22px 24px;
+  overflow: hidden;
+}
+
+.account-page dt,
+.account-page dd,
+[aria-labelledby="account-title"] dt,
+[aria-labelledby="account-title"] dd {
+  position: static;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Оформление страницы «Аккаунт» и защита от наложения текста */
+.account-page {
+  display: grid;
+  gap: 20px;
+  align-content: start;
+}
+
+.account-page .page-header {
+  position: static;
+  margin: 0;
+  min-height: auto;
+}
+
+.account-panel {
+  display: grid;
+  gap: 14px;
+  padding: 24px;
+  overflow: hidden;
+}
+
+.account-email {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 650;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.account-form {
+  display: grid;
+  gap: 14px;
+  max-width: 420px;
+  margin-top: 6px;
+}
+
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}

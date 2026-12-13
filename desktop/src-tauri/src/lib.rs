@@ -8,6 +8,7 @@ mod domain;
 mod notifications;
 mod repositories;
 mod sync;
+mod task_monitor;
 
 fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
@@ -55,6 +56,9 @@ pub fn run() {
             app.manage(commands::database_status::DatabaseState::start(
                 app.path().app_local_data_dir(),
             ));
+            if let Some(path) = std::env::var_os("FLOWSTATE_TASK_MONITOR_LOG") {
+                app.manage(task_monitor::TaskMonitor::new(path.into()));
+            }
             commands::sync::start(app.handle().clone());
             notifications::worker::start(app.handle().clone());
             Ok(())

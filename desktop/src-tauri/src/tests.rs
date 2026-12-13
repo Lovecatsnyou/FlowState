@@ -2,7 +2,7 @@ use std::{fs, path::Path};
 
 use serde_json::{Value, json};
 use tauri::{
-    App, WebviewWindow, WebviewWindowBuilder,
+    App, Manager, WebviewWindow, WebviewWindowBuilder,
     ipc::{CallbackFn, InvokeBody},
     test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder},
     webview::InvokeRequest,
@@ -148,6 +148,63 @@ fn database_status_rejects_an_ipc_request_from_a_remote_origin() {
 
 fn task_input() -> Value {
     json!({"title":" Задача ","subject":"Математика","deadline":"2028-02-29","estimatedMinutes":60})
+}
+
+#[test]
+fn seminar14_records_task_creation_before_during_and_after_sqlite_lock() {
+    let directory = tempdir().unwrap();
+    let log_file = directory.path().join("task-events.jsonl");
+    let (app, window) = test_window(Some(directory.path()));
+    assert!(app.manage(crate::task_monitor::TaskMonitor::new(log_file.clone())));
+    assert_eq!(
+        invoke(&window, "get_database_status", json!({}), false).unwrap()["state"],
+        "ready"
+    );
+    let create = || invoke(&window, "create_task", json!({"input":task_input()}), false);
+
+    for _ in 0..10 {
+        create().unwrap();
+    }
+    let lock_connection =
+        rusqlite::Connection::open(directory.path().join("storage/flowstate.sqlite3")).unwrap();
+    lock_connection.execute_batch("BEGIN IMMEDIATE").unwrap();
+    for _ in 0..3 {
+        assert_eq!(create(), Err(json!({"code":"storage_error"})));
+    }
+    lock_connection.execute_batch("ROLLBACK").unwrap();
+    for _ in 0..10 {
+        create().unwrap();
+    }
+    assert_eq!(
+        invoke(&window, "list_tasks", json!({}), false)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        20
+    );
+
+    let log = fs::read_to_string(log_file).unwrap();
+    let records: Vec<Value> = log
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(records.len(), 23);
+    for (index, record) in records.iter().enumerate() {
+        assert_eq!(record["operation"], "create_task");
+        assert!(record.get("title").is_none());
+        assert!(record.get("subject").is_none());
+        if (10..13).contains(&index) {
+            assert_eq!(record["outcome"], "error");
+            assert_eq!(record["storage_code"], "SQLITE_BUSY");
+        } else {
+            assert_eq!(record["outcome"], "success");
+        }
+    }
+    if let Some(export) = std::env::var_os("FLOWSTATE_S14_EXPERIMENT_LOG") {
+        fs::write(export, &log).unwrap();
+    }
+    print!("{log}");
 }
 
 #[test]

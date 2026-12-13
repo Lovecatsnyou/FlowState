@@ -1,6 +1,6 @@
-use std::path::Path;
+use std::{path::Path, time::Instant};
 
-use rusqlite::TransactionBehavior;
+use rusqlite::{ErrorCode, TransactionBehavior};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use tauri::{AppHandle, Manager, Runtime, async_runtime::spawn_blocking};
@@ -10,17 +10,36 @@ use crate::{
     commands::database_status::DatabaseState,
     domain::task::{CreateTaskInput, Task, UpdateTaskInput, ValidationError, parse_task_id},
     repositories::tasks::{RepositoryError, TaskRepository, with_active_repository},
+    task_monitor::TaskMonitor,
 };
 
 #[derive(Debug, Serialize)]
 #[serde(tag = "code", rename_all = "snake_case")]
 pub(crate) enum TaskError {
-    ValidationError { field: &'static str },
+    ValidationError {
+        field: &'static str,
+    },
     TaskNotFound,
     DatabaseUnavailable,
     ProfileUnavailable,
     ProfileChanged,
-    StorageError,
+    StorageError {
+        #[serde(skip)]
+        storage_code: Option<&'static str>,
+    },
+}
+
+impl TaskError {
+    fn monitor_codes(&self) -> (&'static str, Option<&'static str>) {
+        match self {
+            Self::ValidationError { .. } => ("validation_error", None),
+            Self::TaskNotFound => ("task_not_found", None),
+            Self::DatabaseUnavailable => ("database_unavailable", None),
+            Self::ProfileUnavailable => ("profile_unavailable", None),
+            Self::ProfileChanged => ("profile_changed", None),
+            Self::StorageError { storage_code } => ("storage_error", *storage_code),
+        }
+    }
 }
 
 impl From<ValidationError> for TaskError {
@@ -47,7 +66,13 @@ impl From<RepositoryError> for TaskError {
                     "Local storage operation failed: {:?}",
                     error.sqlite_error_code()
                 );
-                Self::StorageError
+                let storage_code = match error.sqlite_error_code() {
+                    Some(ErrorCode::DatabaseBusy) => Some("SQLITE_BUSY"),
+                    Some(ErrorCode::DatabaseLocked) => Some("SQLITE_LOCKED"),
+                    Some(_) => Some("SQLITE_OTHER"),
+                    None => None,
+                };
+                Self::StorageError { storage_code }
             }
         }
     }
@@ -107,7 +132,7 @@ where
         .await
         .map_err(|error| {
             eprintln!("Local storage worker failed: {error}");
-            TaskError::StorageError
+            TaskError::StorageError { storage_code: None }
         })?
         .map_err(Into::into)
 }
@@ -118,14 +143,30 @@ pub(crate) async fn create_task<R: Runtime>(
     input: Option<Value>,
     profile_revision: Option<i64>,
 ) -> Result<Task, TaskError> {
-    let input: CreateTaskInput = decode_input(input)?;
-    run_task_operation(
-        app,
-        TransactionBehavior::Immediate,
-        profile_revision,
-        |repository| repository.create(input),
-    )
-    .await
+    let monitor = app.try_state::<TaskMonitor>();
+    let started = monitor.as_ref().map(|_| (Uuid::new_v4(), Instant::now()));
+    let result = async {
+        let input: CreateTaskInput = decode_input(input)?;
+        run_task_operation(
+            app.clone(),
+            TransactionBehavior::Immediate,
+            profile_revision,
+            |repository| repository.create(input),
+        )
+        .await
+    }
+    .await;
+    if let (Some(monitor), Some((operation_id, start))) = (monitor, started) {
+        let (error_code, storage_code) = match &result {
+            Ok(_) => (None, None),
+            Err(error) => {
+                let (code, storage) = error.monitor_codes();
+                (Some(code), storage)
+            }
+        };
+        monitor.record(operation_id, start.elapsed(), error_code, storage_code);
+    }
+    result
 }
 
 #[tauri::command]

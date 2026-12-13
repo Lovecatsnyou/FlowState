@@ -23,14 +23,22 @@ export function CalendarPage({ view }: { view: PlanningView }) {
   const cells = getCalendarDays(month);
   const selectedTasks = deadlines.get(selected) ?? [];
 
+  function parseUserDate(input: string): string | null {
+    const match = input.trim().match(/^(\d{2})[-./](\d{2})[-./](\d{4})$/);
+    if (!match) return null;
+    const [, day, month, year] = match;
+    const iso = `${year}-${month}-${day}`;
+    return parseDeadline(iso) ? iso : null;
+  }
+
   function jumpToDate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const date = jump.trim();
-    if (!parseDeadline(date)) {
+    const isoDate = parseUserDate(jump);
+    if (!isoDate) {
       setJumpError(true);
       return;
     }
-    setPicked(date);
+    setPicked(isoDate);
     setJump("");
     setJumpError(false);
   }
@@ -89,12 +97,23 @@ export function CalendarPage({ view }: { view: PlanningView }) {
         <form className="calendar-jump" noValidate onSubmit={jumpToDate}>
           <label className="form-field">
             Перейти к дате
-            <input value={jump} placeholder="ГГГГ-ММ-ДД" aria-invalid={jumpError}
+            <input
+              value={jump}
+              placeholder="ДД-ММ-ГГГГ"
+              aria-invalid={jumpError}
               aria-describedby={jumpError ? "calendar-jump-error" : undefined}
-              onChange={(event) => { setJump(event.target.value); setJumpError(false); }} />
+              onChange={(event) => {
+                setJump(event.target.value);
+                setJumpError(false);
+              }}
+            />
           </label>
           <button type="submit" className="button">Перейти</button>
-          {jumpError && <p id="calendar-jump-error" className="field-error" role="alert">Укажите дату в формате ГГГГ-ММ-ДД.</p>}
+          {jumpError && (
+            <p id="calendar-jump-error" className="field-error" role="alert">
+              Укажите дату в формате ДД-ММ-ГГГГ.
+            </p>
+          )}
         </form>
       </section>
       <section className="task-panel study-panel calendar-details" aria-labelledby="calendar-selection">

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CreateTaskInput, Task, TaskId, UpdateTaskInput } from "../domain/task";
+import { isTaskError, type CreateTaskInput, type Task, type TaskId, type UpdateTaskInput } from "../domain/task";
 import { describeTaskError } from "../domain/task-display";
 import { createTask, deleteTask, listTasks, updateTask } from "../services/tasks";
 
@@ -17,7 +17,7 @@ function mergeSavedTask(tasks: Task[], task: Task): Task[] {
     : [...tasks, task];
 }
 
-export function useTasks() {
+export function useTasks(profileRevision: number, onProfileChange: (revision: number) => void) {
   const [snapshot, setSnapshot] = useState<TaskSnapshot>({
     tasks: null, loading: true, error: null,
   });
@@ -31,14 +31,15 @@ export function useTasks() {
     setSnapshot((previous) => ({ ...previous, loading: true, error: null }));
 
     try {
-      const tasks = await listTasks();
+      const tasks = await listTasks(profileRevision);
       if (request === generation.current) setSnapshot({ tasks, loading: false, error: null });
     } catch (error) {
       if (request === generation.current) {
+        if (isTaskError(error) && error.code === "profile_changed") onProfileChange(profileRevision);
         setSnapshot((previous) => ({ ...previous, loading: false, error: describeTaskError(error) }));
       }
     }
-  }, []);
+  }, [profileRevision, onProfileChange]);
 
   useEffect(() => {
     void reload();
@@ -64,6 +65,9 @@ export function useTasks() {
       }
       return { ok: true };
     } catch (error) {
+      if (request === generation.current && isTaskError(error) && error.code === "profile_changed") {
+        onProfileChange(profileRevision);
+      }
       return { ok: false, message: describeTaskError(error) };
     } finally {
       writeInFlight.current = false;
@@ -75,9 +79,9 @@ export function useTasks() {
     ...snapshot,
     saving,
     reload,
-    add: (input: CreateTaskInput) => write(() => createTask(input), mergeSavedTask),
-    change: (id: TaskId, input: UpdateTaskInput) => write(() => updateTask(id, input), mergeSavedTask),
-    remove: (id: TaskId) => write(() => deleteTask(id), (tasks, deletedId) => tasks.filter((task) => task.id !== deletedId)),
+    add: (input: CreateTaskInput) => write(() => createTask(input, profileRevision), mergeSavedTask),
+    change: (id: TaskId, input: UpdateTaskInput) => write(() => updateTask(id, input, profileRevision), mergeSavedTask),
+    remove: (id: TaskId) => write(() => deleteTask(id, profileRevision), (tasks, deletedId) => tasks.filter((task) => task.id !== deletedId)),
   };
 }
 

@@ -29,7 +29,7 @@ export type TaskValidationField = (typeof validationFields)[number];
 
 export type TaskError =
   | { code: "validation_error"; field: TaskValidationField }
-  | { code: "task_not_found" | "database_unavailable" | "profile_unavailable" | "storage_error" };
+  | { code: "task_not_found" | "database_unavailable" | "profile_unavailable" | "profile_changed" | "storage_error" };
 
 export function isTaskError(value: unknown): value is TaskError {
   if (typeof value !== "object" || value === null || !("code" in value)) return false;
@@ -40,6 +40,7 @@ export function isTaskError(value: unknown): value is TaskError {
     case "task_not_found":
     case "database_unavailable":
     case "profile_unavailable":
+    case "profile_changed":
     case "storage_error":
       return true;
     default:

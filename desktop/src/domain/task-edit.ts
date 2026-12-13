@@ -1,4 +1,5 @@
 import type { Task, TaskFields, UpdateTaskInput } from "./task";
+import { parseDeadline } from "./planning/task-calendar";
 
 export const maxEstimatedMinutes = 2_147_483_647;
 
@@ -19,14 +20,6 @@ export function initialTaskDraft(task?: Task): TaskDraft {
   };
 }
 
-function isCalendarDate(value: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const [year, month, day] = value.split("-").map(Number);
-  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  const daysPerMonth = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  return day >= 1 && day <= daysPerMonth[month - 1];
-}
-
 export function validateTaskDraft(draft: TaskDraft):
   { value: TaskFields } | { errors: TaskFormErrors } {
   const title = draft.title.trim();
@@ -36,7 +29,7 @@ export function validateTaskDraft(draft: TaskDraft):
 
   if (!title) errors.title = "Укажите название задачи.";
   if (!subject) errors.subject = "Укажите предмет.";
-  if (!isCalendarDate(draft.deadline)) errors.deadline = "Укажите корректную календарную дату.";
+  if (!parseDeadline(draft.deadline)) errors.deadline = "Укажите корректную календарную дату.";
   if (!Number.isInteger(estimatedMinutes) || estimatedMinutes < 1 || estimatedMinutes > maxEstimatedMinutes) {
     errors.estimatedMinutes = "Введите целое число минут от 1 до 2 147 483 647.";
   }

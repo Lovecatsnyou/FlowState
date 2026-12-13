@@ -1,6 +1,6 @@
 [package]
 name = "flowstate-desktop"
-version = "0.1.0"
+version = "1.0.0-rc.2"
 description = "FlowState Desktop Edition"
 edition = "2024"
 rust-version = "1.92"
@@ -10,14 +10,35 @@ name = "flowstate_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
+base64 = "0.22"
+serde_json = "1"
 tauri-build = { version = "2", features = [] }
+url = "2"
 
 [dependencies]
+base64 = "0.22"
+chrono = "0.4.45"
+httpdate = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+sha2 = "0.10"
 rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
 tauri = { version = "2", features = [] }
+tauri-plugin-notification = "=2.8.0"
+tokio = { version = "1", features = ["macros", "sync", "time"] }
+url = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "6.6"
+keyring = { version = "3.6", features = ["sync-secret-service", "crypto-rust", "vendored"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6", features = ["apple-native"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3.6", features = ["windows-native"] }
 
 [dev-dependencies]
 tempfile = "3"

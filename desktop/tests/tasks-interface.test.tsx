@@ -122,7 +122,7 @@ async function fillNewTask(user: ReturnType<typeof userEvent.setup>) {
   const dialog = within(screen.getByRole("dialog", { name: "Новая задача" }));
   await user.type(dialog.getByLabelText("Название"), " Алгебра ");
   await user.type(dialog.getByLabelText("Предмет"), " Математика ");
-  fireEvent.change(dialog.getByLabelText("Дедлайн"), { target: { value: "2026-03-08" } });
+  fireEvent.change(dialog.getByLabelText("Дедлайн"), { target: { value: "08-03-2026" } });
   const minutes = dialog.getByLabelText("Время (мин)");
   await user.clear(minutes);
   await user.type(minutes, "45");
@@ -141,7 +141,7 @@ describe("Экран задач", () => {
     await start([algebra, report, completed]);
     expect(screen.getByText("Математика")).toBeTruthy();
     expect(screen.getByText("45 мин")).toBeTruthy();
-    expect(screen.getByText("08.03.2026").getAttribute("datetime")).toBe("2026-03-08");
+    expect(screen.getByText("08-03-2026").getAttribute("datetime")).toBe("2026-03-08");
     expect((screen.getByLabelText<HTMLSelectElement>("Приоритет: Задачи по алгебре")).value).toBe("Средний");
     const summary = within(screen.getByRole("list", { name: "Сводка по задачам" }));
     expect(summary.getByText("3")).toBeTruthy();
@@ -167,10 +167,10 @@ describe("Экран задач", () => {
     const user = await start([algebra]);
     await user.click(screen.getByRole("button", { name: "Редактировать: Задачи по алгебре" }));
     const dialog = within(screen.getByRole("dialog", { name: "Редактирование задачи" }));
-    expect(dialog.getByLabelText<HTMLInputElement>("Дедлайн").value).toBe("2026-03-08");
+    expect(dialog.getByLabelText<HTMLInputElement>("Дедлайн").value).toBe("08-03-2026");
     await user.clear(dialog.getByLabelText("Название"));
     await user.type(dialog.getByLabelText("Название"), "Алгебра 2");
-    fireEvent.change(dialog.getByLabelText("Дедлайн"), { target: { value: "2026-03-09" } });
+    fireEvent.change(dialog.getByLabelText("Дедлайн"), { target: { value: "09-03-2026" } });
     await user.click(dialog.getByRole("button", { name: "Сохранить изменения" }));
     await screen.findByRole("heading", { name: "Алгебра 2" });
     expect(calls("update_task")).toEqual([["update_task", { id: algebra.id, input: { title: "Алгебра 2", deadline: "2026-03-09" } }]]);
@@ -323,7 +323,7 @@ describe("Экран задач", () => {
     await user.click(dialog.getByRole("button", { name: "Создать задачу" }));
     expect((await dialog.findByRole("alert")).textContent).toContain("Не удалось выполнить операцию с SQLite");
     expect(dialog.getByLabelText<HTMLInputElement>("Название").value).toBe(" Алгебра ");
-    expect(dialog.getByLabelText<HTMLInputElement>("Дедлайн").value).toBe("2026-03-08");
+    expect(dialog.getByLabelText<HTMLInputElement>("Дедлайн").value).toBe("08-03-2026");
     expect(dialog.getByLabelText<HTMLInputElement>("Время (мин)").value).toBe("45");
   });
 
@@ -400,7 +400,7 @@ describe("доступность и расчёт учебного плана", (
     await user.type(title, "Курсовая работа");
     expect(minutes.value).toBe("25");
     await user.type(dialog.getByLabelText("Предмет"), "Физика");
-    fireEvent.change(dialog.getByLabelText("Дедлайн"), { target: { value: "2026-03-08" } });
+    fireEvent.change(dialog.getByLabelText("Дедлайн"), { target: { value: "08-03-2026" } });
     await user.click(dialog.getByRole("button", { name: "Создать задачу" }));
     expect(calls("create_task")[0]?.[1]).toMatchObject({ input: { estimatedMinutes: 25 } });
   });

@@ -2,8 +2,8 @@ import { useState, type FormEvent } from "react";
 import { CalendarSessions } from "../components/calendar/CalendarSessions";
 import { PagedList } from "../components/planning/PlanDetails";
 import { Icon } from "../components/Icon";
-import { formatCalendarMonth, getCalendarDays, monthForDate, monthStart, parseDeadline, shiftMonth } from "../domain/planning/task-calendar";
-import { formatDeadline, statusLabels } from "../domain/task-display";
+import { formatCalendarMonth, getCalendarDays, monthForDate, monthStart, shiftMonth } from "../domain/planning/task-calendar";
+import { formatDeadline, parseDisplayedDate, statusLabels } from "../domain/task-display";
 import type { PlanningView } from "../domain/planning/view";
 
 const weekdays = [
@@ -25,8 +25,8 @@ export function CalendarPage({ view }: { view: PlanningView }) {
 
   function jumpToDate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const date = jump.trim();
-    if (!parseDeadline(date)) {
+    const date = parseDisplayedDate(jump);
+    if (!date) {
       setJumpError(true);
       return;
     }
@@ -89,12 +89,12 @@ export function CalendarPage({ view }: { view: PlanningView }) {
         <form className="calendar-jump" noValidate onSubmit={jumpToDate}>
           <label className="form-field">
             Перейти к дате
-            <input value={jump} placeholder="ГГГГ-ММ-ДД" aria-invalid={jumpError}
+            <input value={jump} placeholder="ДД-ММ-ГГГГ" aria-invalid={jumpError}
               aria-describedby={jumpError ? "calendar-jump-error" : undefined}
               onChange={(event) => { setJump(event.target.value); setJumpError(false); }} />
           </label>
           <button type="submit" className="button">Перейти</button>
-          {jumpError && <p id="calendar-jump-error" className="field-error" role="alert">Укажите дату в формате ГГГГ-ММ-ДД.</p>}
+          {jumpError && <p id="calendar-jump-error" className="field-error" role="alert">Укажите дату в формате ДД-ММ-ГГГГ.</p>}
         </form>
       </section>
       <section className="task-panel study-panel calendar-details" aria-labelledby="calendar-selection">

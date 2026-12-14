@@ -5,8 +5,8 @@ export type SyncPhase =
   | "reauthenticate" | "access_denied" | "conflict" | "error";
 
 export type SyncError =
-  | "profile_changed" | "local_storage" | "configuration" | "authentication" | "access_denied"
-  | "busy" | "network" | "timeout" | "rate_limited" | "server" | "incompatible"
+  | "profile_changed" | "local_storage" | "configuration" | "authentication"
+  | "access_denied" | "busy" | "network" | "timeout" | "rate_limited" | "server" | "incompatible"
   | "protocol" | "conflict_changed" | "invalid_decision";
 
 export interface SyncStatus {
@@ -51,8 +51,8 @@ const messages: Record<SyncError, string> = {
   profile_changed: "Активный профиль изменился.",
   local_storage: "Не удалось прочитать или сохранить состояние синхронизации.",
   configuration: "Проверьте конфигурацию проекта авторизации.",
-  authentication: "Войдите снова, чтобы продолжить синхронизацию.",
-  access_denied: "Сервер не разрешил этому аккаунту облачную синхронизацию. Локальные данные и очередь сохранены.",
+  authentication: "Сессия не принята сервером. Войдите снова, чтобы продолжить синхронизацию.",
+  access_denied: "Сервер запретил синхронизацию для этого аккаунта. Проверьте допуск аккаунта к пилоту и права RPC. Локальные данные и очередь сохранены.",
   busy: "Синхронизацию обслуживает другой экземпляр приложения.",
   network: "Облачный сервер недоступен. Изменения сохранены в SQLite.",
   timeout: "Облачный сервер не ответил вовремя. Изменения остались на устройстве.",

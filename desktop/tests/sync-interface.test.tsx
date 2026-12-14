@@ -93,7 +93,7 @@ describe("FLOW-35 synchronization interface", () => {
     status = { ...disabled, enabled: true, phase: "access_denied", error: "access_denied" };
     const user = await account();
 
-    await screen.findByText("Нет доступа к облачной синхронизации");
+    await screen.findByText("Сервер не разрешил синхронизацию");
     expect(screen.getByRole("alert").textContent).toContain("Локальные данные и очередь сохранены");
     expect(screen.queryByText("Требуется повторный вход")).toBeNull();
     expect(screen.getByText("В очереди").parentElement?.textContent).toBe("В очереди1");

@@ -67,10 +67,8 @@ impl Endpoint {
                 .map_err(network_error)?;
             let delay = retry_after(response.headers());
             if !response.status().is_success() {
-                return Err(Failure {
-                    code: http_error(response.status().as_u16()),
-                    delay,
-                });
+                let code = status_error(response.status().as_u16());
+                return Err(Failure { code, delay });
             }
             if response
                 .content_length()
@@ -126,7 +124,7 @@ impl From<SyncError> for Failure {
     }
 }
 
-fn http_error(status: u16) -> SyncError {
+fn status_error(status: u16) -> SyncError {
     match status {
         401 => SyncError::Authentication,
         403 => SyncError::AccessDenied,
@@ -165,9 +163,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn distinguishes_invalid_credentials_from_denied_rpc_access() {
-        assert_eq!(http_error(401), SyncError::Authentication);
-        assert_eq!(http_error(403), SyncError::AccessDenied);
+    fn distinguishes_expired_sessions_from_server_access_denials() {
+        assert_eq!(status_error(401), SyncError::Authentication);
+        assert_eq!(status_error(403), SyncError::AccessDenied);
+        assert_eq!(status_error(404), SyncError::Incompatible);
     }
 
     #[test]

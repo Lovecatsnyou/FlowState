@@ -25,8 +25,8 @@
   --sidebar-active: #058990;
 
   /* Статусы и геометрия */
-  --success: #17634e;
-  --danger: #a42b38;
+  --success: #14d260;
+  --danger: #bc2e3c;
   --danger-soft: #fdf2f2;
   --radius: 12px;
   --space: 16px;
@@ -212,8 +212,17 @@ h2 { line-height: 1.24; }
 .icon-button { width: 38px; padding: 7px; color: var(--muted); }
 .button:hover:not(:disabled), .icon-button:hover:not(:disabled) { background: var(--primary-soft); color: var(--primary); }
 .button svg, .icon-button svg { width: 17px; height: 17px; flex: none; }
-.button--primary { color: white; border-color: var(--primary); background: var(--primary); }
-.button--primary:hover:not(:disabled) { background: var(--primary-hover); color: white; }
+.button--primary {
+  background: #ffffff;
+  color: #083245;
+  border: 1px solid var(--line);
+}
+
+.button--primary:hover:not(:disabled) {
+  background: #058990;
+  color: #ffffff;
+  border-color: #058990;
+}
 
 .task-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
 .summary-card { display: flex; align-items: center; gap: 13px; padding: 15px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
@@ -492,6 +501,19 @@ h2 { line-height: 1.24; }
 .account-actions { display: flex; flex-wrap: wrap; gap: 0.65rem; }
 .account-actions:empty { display: none; }
 .account-actions .button { max-width: 100%; white-space: normal; }
+
+#account-title {
+  margin: 0 0 18px 0;
+  line-height: 1.25;
+}
+
+.account-panel {
+  margin-top: 12px;
+}
+
+.account-panel + * {
+  margin-top: 20px;
+}
 
 .sync-panel, .sync-conflict {
   display: grid;

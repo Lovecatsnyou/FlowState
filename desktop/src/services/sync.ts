@@ -2,11 +2,11 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type SyncPhase =
   | "local" | "disabled" | "offline" | "pending" | "syncing" | "synced"
-  | "reauthenticate" | "conflict" | "error";
+  | "reauthenticate" | "access_denied" | "conflict" | "error";
 
 export type SyncError =
   | "profile_changed" | "local_storage" | "configuration" | "authentication"
-  | "busy" | "network" | "timeout" | "rate_limited" | "server" | "incompatible"
+  | "access_denied" | "busy" | "network" | "timeout" | "rate_limited" | "server" | "incompatible"
   | "protocol" | "conflict_changed" | "invalid_decision";
 
 export interface SyncStatus {
@@ -51,7 +51,8 @@ const messages: Record<SyncError, string> = {
   profile_changed: "Активный профиль изменился.",
   local_storage: "Не удалось прочитать или сохранить состояние синхронизации.",
   configuration: "Проверьте конфигурацию проекта авторизации.",
-  authentication: "Войдите снова, чтобы продолжить синхронизацию.",
+  authentication: "Сессия не принята сервером. Войдите снова, чтобы продолжить синхронизацию.",
+  access_denied: "Сервер запретил синхронизацию для этого аккаунта. Повторный вход не поможет: проверьте доступ аккаунта к пилоту и права RPC.",
   busy: "Синхронизацию обслуживает другой экземпляр приложения.",
   network: "Облачный сервер недоступен. Изменения сохранены в SQLite.",
   timeout: "Облачный сервер не ответил вовремя. Изменения остались на устройстве.",

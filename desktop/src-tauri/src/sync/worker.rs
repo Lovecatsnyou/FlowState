@@ -59,6 +59,7 @@ impl Worker {
             status.phase = match status.error {
                 Some(SyncError::Network | SyncError::Timeout) => "offline",
                 Some(SyncError::Authentication) => "reauthenticate",
+                Some(SyncError::AccessDenied) => "access_denied",
                 Some(SyncError::Busy | SyncError::ProfileChanged) => "pending",
                 Some(_) => "error",
                 None if info.is_some_and(|info| info.running) => "syncing",
@@ -227,7 +228,7 @@ impl Retry {
     fn failed(&mut self, failure: &Failure) {
         self.paused = matches!(
             failure.code,
-            SyncError::Protocol | SyncError::Incompatible | SyncError::Configuration
+            SyncError::Protocol | SyncError::Incompatible | SyncError::Configuration | SyncError::AccessDenied
         );
         if self.paused {
             self.after = None;

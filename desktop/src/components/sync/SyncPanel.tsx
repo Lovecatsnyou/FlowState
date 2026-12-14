@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { formatDeadline } from "../../domain/task-display";
 import type { SyncController } from "../../hooks/useSync";
 import { describeSyncError, type SyncConflict, type SyncPhase } from "../../services/sync";
 
@@ -10,6 +11,7 @@ const phases: Record<SyncPhase, string> = {
   syncing: "Выполняется синхронизация…",
   synced: "Синхронизировано",
   reauthenticate: "Требуется повторный вход",
+  access_denied: "Нет доступа к облачной синхронизации",
   conflict: "Есть конфликты",
   error: "Ошибка синхронизации",
 };
@@ -34,7 +36,8 @@ function Snapshot({ value, unavailable = false }: { value: SyncConflict["local"]
   return <dl className="sync-fields">
     {Object.entries(fields).filter(([field]) => field in value).map(([field, label]) => {
       const item = value[field];
-      return <div key={field}><dt>{label}</dt><dd>{field === "status" ? (values[item] ?? item) : item}</dd></div>;
+      const displayed = field === "deadline" && typeof item === "string" ? formatDeadline(item) : item;
+      return <div key={field}><dt>{label}</dt><dd>{field === "status" ? (values[item] ?? item) : displayed}</dd></div>;
     })}
   </dl>;
 }

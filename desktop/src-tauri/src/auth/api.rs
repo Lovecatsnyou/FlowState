@@ -136,6 +136,7 @@ impl Supabase {
                     "refresh_token_not_found"
                     | "refresh_token_already_used"
                     | "session_not_found"
+                    | "session_expired"
                     | "bad_jwt"
                     | "user_not_found",
                 ) => AuthError::InvalidSession,

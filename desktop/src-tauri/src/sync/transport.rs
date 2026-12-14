@@ -67,15 +67,10 @@ impl Endpoint {
                 .map_err(network_error)?;
             let delay = retry_after(response.headers());
             if !response.status().is_success() {
-                let code = match response.status().as_u16() {
-                    401 | 403 => SyncError::Authentication,
-                    404 => SyncError::Incompatible,
-                    408 => SyncError::Timeout,
-                    429 => SyncError::RateLimited,
-                    500..=599 => SyncError::Server,
-                    _ => SyncError::Protocol,
-                };
-                return Err(Failure { code, delay });
+                return Err(Failure {
+                    code: http_error(response.status().as_u16()),
+                    delay,
+                });
             }
             if response
                 .content_length()
@@ -131,6 +126,18 @@ impl From<SyncError> for Failure {
     }
 }
 
+fn http_error(status: u16) -> SyncError {
+    match status {
+        401 => SyncError::Authentication,
+        403 => SyncError::AccessDenied,
+        404 => SyncError::Incompatible,
+        408 => SyncError::Timeout,
+        429 => SyncError::RateLimited,
+        500..=599 => SyncError::Server,
+        _ => SyncError::Protocol,
+    }
+}
+
 fn network_error(error: reqwest::Error) -> Failure {
     if error.is_timeout() {
         SyncError::Timeout
@@ -156,6 +163,12 @@ fn retry_after(headers: &header::HeaderMap) -> Option<Duration> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distinguishes_invalid_credentials_from_denied_rpc_access() {
+        assert_eq!(http_error(401), SyncError::Authentication);
+        assert_eq!(http_error(403), SyncError::AccessDenied);
+    }
 
     #[test]
     fn retry_after_handles_delta_seconds_and_http_dates() {

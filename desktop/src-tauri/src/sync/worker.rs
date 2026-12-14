@@ -59,6 +59,7 @@ impl Worker {
             status.phase = match status.error {
                 Some(SyncError::Network | SyncError::Timeout) => "offline",
                 Some(SyncError::Authentication) => "reauthenticate",
+                Some(SyncError::AccessDenied) => "access_denied",
                 Some(SyncError::Busy | SyncError::ProfileChanged) => "pending",
                 Some(_) => "error",
                 None if info.is_some_and(|info| info.running) => "syncing",
@@ -227,7 +228,10 @@ impl Retry {
     fn failed(&mut self, failure: &Failure) {
         self.paused = matches!(
             failure.code,
-            SyncError::Protocol | SyncError::Incompatible | SyncError::Configuration
+            SyncError::Protocol
+                | SyncError::Incompatible
+                | SyncError::Configuration
+                | SyncError::AccessDenied
         );
         if self.paused {
             self.after = None;
@@ -348,6 +352,15 @@ impl<T> Receipt<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn access_denial_pauses_background_sync_but_allows_a_manual_retry() {
+        let mut retry = Retry::default();
+        retry.failed(&SyncError::AccessDenied.into());
+        let later = Instant::now() + HEARTBEAT;
+        assert!(!retry.allows(later, false));
+        assert!(retry.allows(later, true));
+    }
 
     #[test]
     fn backoff_respects_retry_after_even_for_manual_requests() {

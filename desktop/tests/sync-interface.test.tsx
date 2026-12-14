@@ -89,6 +89,19 @@ describe("FLOW-35 synchronization interface", () => {
     expect(screen.getByText("В очереди").parentElement?.textContent).toBe("В очереди1");
   });
 
+  it("keeps a signed-in profile and its queue when the server denies sync access", async () => {
+    status = { ...disabled, enabled: true, phase: "access_denied", error: "access_denied" };
+    const user = await account();
+
+    await screen.findByText("Нет доступа к облачной синхронизации");
+    expect(screen.getByRole("alert").textContent).toContain("Локальные данные и очередь сохранены");
+    expect(screen.queryByText("Требуется повторный вход")).toBeNull();
+    expect(screen.getByText("В очереди").parentElement?.textContent).toBe("В очереди1");
+    expect(screen.getByRole("button", { name: "Выйти" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Синхронизировать" }));
+    expect(ipc).toHaveBeenCalledWith("synchronize_now", { profileRevision: 4 });
+  });
+
   it("shows both conflict versions and sends only the selected conflict ID and decision", async () => {
     status = { ...disabled, enabled: true, pending: 0, conflicts: 1, phase: "conflict", pullPending: false };
     const user = await account();

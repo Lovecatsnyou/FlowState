@@ -228,7 +228,10 @@ impl Retry {
     fn failed(&mut self, failure: &Failure) {
         self.paused = matches!(
             failure.code,
-            SyncError::Protocol | SyncError::Incompatible | SyncError::Configuration | SyncError::AccessDenied
+            SyncError::Protocol
+                | SyncError::Incompatible
+                | SyncError::Configuration
+                | SyncError::AccessDenied
         );
         if self.paused {
             self.after = None;

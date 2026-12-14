@@ -200,7 +200,7 @@ describe("календарь и планировщик", () => {
     const user = await start([task("Дальний дедлайн", { deadline: "9999-12-31" })]);
     await navigate(user, "Календарь");
     await screen.findByRole("table");
-    await jumpTo(user, "9999-12-31");
+    await jumpTo(user, "31-12-9999");
     expect(screen.getByRole("table", { name: "декабрь 9999" })).toBeTruthy();
     expect((screen.getByRole("button", { name: "Следующий месяц" }) as HTMLButtonElement).disabled).toBe(true);
     expect(within(screen.getByRole("list", { name: "Задачи с дедлайном" })).getByText("Дальний дедлайн")).toBeTruthy();

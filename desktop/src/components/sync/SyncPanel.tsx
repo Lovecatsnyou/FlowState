@@ -10,6 +10,7 @@ const phases: Record<SyncPhase, string> = {
   syncing: "Выполняется синхронизация…",
   synced: "Синхронизировано",
   reauthenticate: "Требуется повторный вход",
+  access_denied: "Сервер не разрешил синхронизацию",
   conflict: "Есть конфликты",
   error: "Ошибка синхронизации",
 };

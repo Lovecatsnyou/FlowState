@@ -19,6 +19,8 @@ it("проверяет високосный день и границы длит�
   expect(validateTaskDraft(valid)).toMatchObject({ value: { deadline: "2028-02-29" } });
   expect(initialTaskDraft(task).deadline).toBe("25-10-2026");
   expect(parseDisplayedDate("31-12-9999")).toBe("9999-12-31");
+  expect(parseDisplayedDate("29.02.2028")).toBe("2028-02-29");
+  expect(parseDisplayedDate("29/02/2028")).toBe("2028-02-29");
   for (const draft of [
     { ...valid, deadline: "29-02-2026" },
     { ...valid, deadline: "2028-02-29" },

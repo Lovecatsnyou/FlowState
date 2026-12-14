@@ -44,8 +44,10 @@ export function AccountPage({ auth, sync }: { auth: AuthController; sync?: SyncC
   }
 
   return (
-    <section className="page" aria-labelledby="account-title">
-      <h1 id="account-title">Аккаунт</h1>
+    <section className="page account-page" aria-labelledby="account-title">
+      <header className="page-header">
+        <h1 id="account-title" className="page-title">Аккаунт</h1>
+      </header>
       <div className="task-panel account-panel">
         <p role="status">{phase ? statusLabels[phase] : loading ? "Загрузка состояния аккаунта…" : "Состояние аккаунта недоступно."}</p>
         <p>{status?.localProfile === "account" ? "Открыт локальный профиль аккаунта." : "Гостевой профиль работает без регистрации и интернета."}</p>

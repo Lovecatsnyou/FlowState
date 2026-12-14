@@ -25,12 +25,12 @@ export function CalendarPage({ view }: { view: PlanningView }) {
 
   function jumpToDate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const date = parseDisplayedDate(jump);
-    if (!date) {
+    const isoDate = parseDisplayedDate(jump);
+    if (!isoDate) {
       setJumpError(true);
       return;
     }
-    setPicked(date);
+    setPicked(isoDate);
     setJump("");
     setJumpError(false);
   }
@@ -89,12 +89,23 @@ export function CalendarPage({ view }: { view: PlanningView }) {
         <form className="calendar-jump" noValidate onSubmit={jumpToDate}>
           <label className="form-field">
             Перейти к дате
-            <input value={jump} placeholder="ДД-ММ-ГГГГ" aria-invalid={jumpError}
+            <input
+              value={jump}
+              placeholder="ДД-ММ-ГГГГ"
+              aria-invalid={jumpError}
               aria-describedby={jumpError ? "calendar-jump-error" : undefined}
-              onChange={(event) => { setJump(event.target.value); setJumpError(false); }} />
+              onChange={(event) => {
+                setJump(event.target.value);
+                setJumpError(false);
+              }}
+            />
           </label>
           <button type="submit" className="button">Перейти</button>
-          {jumpError && <p id="calendar-jump-error" className="field-error" role="alert">Укажите дату в формате ДД-ММ-ГГГГ.</p>}
+          {jumpError && (
+            <p id="calendar-jump-error" className="field-error" role="alert">
+              Укажите дату в формате ДД-ММ-ГГГГ.
+            </p>
+          )}
         </form>
       </section>
       <section className="task-panel study-panel calendar-details" aria-labelledby="calendar-selection">

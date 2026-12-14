@@ -16,7 +16,7 @@ export function formatDeadline(date: string): string {
 }
 
 export function parseDisplayedDate(value: string): string | null {
-  const match = /^(\d{2})-(\d{2})-(\d{4})$/.exec(value.trim());
+  const match = /^(\d{2})[-./](\d{2})[-./](\d{4})$/.exec(value.trim());
   if (!match) return null;
   const [, day, month, year] = match;
   const key = `${year}-${month}-${day}`;

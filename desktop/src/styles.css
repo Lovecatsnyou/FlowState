@@ -1,29 +1,40 @@
 :root {
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  color: #172642;
-  background: #f3f6fb;
+  color: #083245;
+  background: #f1f1f1;
   font-synthesis: none;
   line-height: 1.5;
+
+  /* Основной контент (светлая тема) */
   --canvas: #f3f6fb;
-  --surface: #fff;
-  --sidebar: #f9fbff;
-  --text: #172642;
-  --muted: #53647d;
+  --surface: #ffffff;
+  --text: #083245;
+  --muted: #52657a;
   --soft-text: #60718b;
   --line: #dce5f1;
-  --primary: #2457b5;
+  --primary: #ffffff;
   --primary-hover: #19478f;
-  --primary-soft: #e8f0ff;
-  --success: #17634e;
-  --danger: #a42b38;
-  --danger-soft: #fff0f1;
+  --primary-soft: #058990;
+
+  /* Сайдбар (отдельная палитра) */
+  --sidebar: #1e3a6a;
+  --sidebar-text: #ffffff;
+  --sidebar-muted: #cbe4e8;
+  --sidebar-line: rgb(255 255 255 / 15%);
+  --sidebar-hover: rgb(255 255 255 / 12%);
+  --sidebar-active: #058990;
+
+  /* Статусы и геометрия */
+  --success: #14d260;
+  --danger: #bc2e3c;
+  --danger-soft: #fdf2f2;
   --radius: 12px;
   --space: 16px;
   --shadow: 0 2px 6px rgb(22 46 86 / 5%);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-body { margin: 0; min-width: 290px; }
+body { margin: 0; min-width: 290px; background: var(--canvas); color: var(--text); }
 button, input, select { font: inherit; }
 button { cursor: pointer; }
 button:disabled, select:disabled { cursor: default; opacity: .58; }
@@ -43,6 +54,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 }
 
 .app-shell { display: grid; grid-template-columns: 208px minmax(0, 1fr); min-height: 100vh; }
+
 .sidebar {
   position: sticky;
   top: 0;
@@ -53,8 +65,36 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   gap: 27px;
   padding: 25px 14px 18px;
   overflow-y: auto;
-  background: var(--sidebar);
-  border-right: 1px solid var(--line);
+  background-color: #1b3b6b;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://w3.org' viewBox='0 0 208 420' fill='none'%3E%3Cpath d='M-15 240 C 80 215, 160 130, 215 15' stroke='%232998b8' stroke-opacity='0.55' stroke-width='1.5'/%3E%3Cpath d='M-15 315 C 90 290, 170 200, 220 80' stroke='%232998b8' stroke-opacity='0.38' stroke-width='1.5'/%3E%3Cpath d='M-15 385 C 100 360, 180 270, 225 145' stroke='%232998b8' stroke-opacity='0.24' stroke-width='1.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: bottom left;
+  background-size: 100% auto;
+  color: var(--sidebar-text);
+  border-right: 1px solid var(--sidebar-line);
+}
+
+.sidebar {
+  position: sticky;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.sidebar > * {
+  position: relative;
+  z-index: 1;
+}
+
+.sidebar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(380px 380px at -90px 18%, transparent calc(100% - 1.5px), rgb(41 152 184 / 52%) calc(100% - 1px), transparent 100%),
+    radial-gradient(430px 430px at -90px 21%, transparent calc(100% - 1.5px), rgb(41 152 184 / 36%) calc(100% - 1px), transparent 100%),
+    radial-gradient(480px 480px at -90px 24%, transparent calc(100% - 1.5px), rgb(41 152 184 / 22%) calc(100% - 1px), transparent 100%);
 }
 
 .brand {
@@ -62,7 +102,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   align-items: center;
   gap: 10px;
   padding-inline: 8px;
-  color: var(--text);
+  color: var(--sidebar-text);
   font-size: 19px;
   font-weight: 750;
   letter-spacing: -.025em;
@@ -74,12 +114,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   width: 34px;
   height: 34px;
   flex: none;
-  color: white;
-  background: var(--primary);
+  color: var(--sidebar);
+  background: var(--sidebar-text);
   border-radius: 9px;
 }
 
 .sidebar__nav { display: grid; gap: 5px; }
+
 .nav-item {
   display: flex;
   align-items: center;
@@ -90,25 +131,26 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: var(--muted);
+  color: var(--sidebar-muted);
   text-align: left;
   font-size: 14px;
   font-weight: 590;
 }
 .nav-item svg { flex: none; }
-.nav-item:hover { background: #f0f4fc; color: var(--text); }
-.nav-item[aria-current="page"] { background: var(--primary-soft); color: var(--primary); }
+.nav-item:hover { background: var(--sidebar-hover); color: var(--sidebar-text); }
+.nav-item[aria-current="page"] { background: var(--sidebar-active); color: var(--sidebar-text); }
 
 .sidebar__local {
   display: grid;
   gap: 5px;
   margin-top: auto;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid #ffffff;
   padding: 15px 8px 0;
   font-size: 12px;
 }
-.sidebar__mode { font-weight: 650; color: var(--text); }
-.sidebar__local .connection__status { font-size: 12px; }
+.sidebar__mode { font-weight: 650; color: var(--sidebar-text); }
+.sidebar__local .connection__status { font-size: 12px; color: var(--sidebar-muted); }
+
 
 .workspace { min-width: 0; }
 .page { max-width: 1320px; margin: auto; padding: 34px clamp(16px, 3vw, 36px); }
@@ -170,8 +212,17 @@ h2 { line-height: 1.24; }
 .icon-button { width: 38px; padding: 7px; color: var(--muted); }
 .button:hover:not(:disabled), .icon-button:hover:not(:disabled) { background: var(--primary-soft); color: var(--primary); }
 .button svg, .icon-button svg { width: 17px; height: 17px; flex: none; }
-.button--primary { color: white; border-color: var(--primary); background: var(--primary); }
-.button--primary:hover:not(:disabled) { background: var(--primary-hover); color: white; }
+.button--primary {
+  background: #ffffff;
+  color: #083245;
+  border: 1px solid var(--line);
+}
+
+.button--primary:hover:not(:disabled) {
+  background: #058990;
+  color: #ffffff;
+  border-color: #058990;
+}
 
 .task-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
 .summary-card { display: flex; align-items: center; gap: 13px; padding: 15px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
@@ -450,6 +501,19 @@ h2 { line-height: 1.24; }
 .account-actions { display: flex; flex-wrap: wrap; gap: 0.65rem; }
 .account-actions:empty { display: none; }
 .account-actions .button { max-width: 100%; white-space: normal; }
+
+#account-title {
+  margin: 0 0 18px 0;
+  line-height: 1.25;
+}
+
+.account-panel {
+  margin-top: 12px;
+}
+
+.account-panel + * {
+  margin-top: 20px;
+}
 
 .sync-panel, .sync-conflict {
   display: grid;

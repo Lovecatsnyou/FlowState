@@ -19,6 +19,7 @@ pub(crate) enum SyncError {
     LocalStorage,
     Configuration,
     Authentication,
+    AccessDenied,
     Busy,
     Network,
     Timeout,

@@ -95,7 +95,7 @@ export function TaskForm({ task, onCreate, onUpdate, ...dialog }: TaskFormProps)
           </div>
           <div className="form-field">
             <label htmlFor={fieldId("deadline")}>Дедлайн</label>
-            <input {...attributes("deadline")} required type="date" value={draft.deadline}
+            <input {...attributes("deadline")} required placeholder="ДД-ММ-ГГГГ" value={draft.deadline}
               onChange={(event) => setField("deadline", event.target.value)} />
             {fieldError("deadline")}
           </div>

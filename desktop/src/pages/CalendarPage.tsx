@@ -2,8 +2,8 @@ import { useState, type FormEvent } from "react";
 import { CalendarSessions } from "../components/calendar/CalendarSessions";
 import { PagedList } from "../components/planning/PlanDetails";
 import { Icon } from "../components/Icon";
-import { formatCalendarMonth, getCalendarDays, monthForDate, monthStart, parseDeadline, shiftMonth } from "../domain/planning/task-calendar";
-import { formatDeadline, statusLabels } from "../domain/task-display";
+import { formatCalendarMonth, getCalendarDays, monthForDate, monthStart, shiftMonth } from "../domain/planning/task-calendar";
+import { formatDeadline, parseDisplayedDate, statusLabels } from "../domain/task-display";
 import type { PlanningView } from "../domain/planning/view";
 
 const weekdays = [
@@ -23,17 +23,9 @@ export function CalendarPage({ view }: { view: PlanningView }) {
   const cells = getCalendarDays(month);
   const selectedTasks = deadlines.get(selected) ?? [];
 
-  function parseUserDate(input: string): string | null {
-    const match = input.trim().match(/^(\d{2})[-./](\d{2})[-./](\d{4})$/);
-    if (!match) return null;
-    const [, day, month, year] = match;
-    const iso = `${year}-${month}-${day}`;
-    return parseDeadline(iso) ? iso : null;
-  }
-
   function jumpToDate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const isoDate = parseUserDate(jump);
+    const isoDate = parseDisplayedDate(jump);
     if (!isoDate) {
       setJumpError(true);
       return;

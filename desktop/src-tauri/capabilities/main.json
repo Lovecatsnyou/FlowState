@@ -18,6 +18,8 @@
     "allow-get-auth-status",
     "allow-sign-in",
     "allow-sign-up",
+    "allow-request-password-recovery",
+    "allow-reset-password-with-code",
     "allow-refresh-auth-session",
     "allow-link-guest-profile",
     "allow-use-account-profile",

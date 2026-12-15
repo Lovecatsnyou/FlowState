@@ -107,15 +107,15 @@ describe("пересчёт открытого предпросмотра", () =>
     };
     await openPlanner([dueToday, distant]);
     const week = screen.getByRole("list", { name: "План по дням" });
-    expect(within(week).getByText("05.12.2026")).toBeTruthy();
-    expect(screen.getByText("05.12.2027")).toBeTruthy();
+    expect(within(week).getByText("05-12-2026")).toBeTruthy();
+    expect(screen.getByText("05-12-2027")).toBeTruthy();
     expect(screen.getByText(/За пределами горизонта планирования · 4150 мин/)).toBeTruthy();
 
     act(() => vi.advanceTimersByTime(1_000));
 
-    expect(within(week).queryByText("05.12.2026")).toBeNull();
-    expect(within(week).getByText("06.12.2026")).toBeTruthy();
-    expect(screen.getByText("06.12.2027")).toBeTruthy();
+    expect(within(week).queryByText("05-12-2026")).toBeNull();
+    expect(within(week).getByText("06-12-2026")).toBeTruthy();
+    expect(screen.getByText("06-12-2027")).toBeTruthy();
     expect(screen.getByText(/Дедлайн прошёл · 30 мин/)).toBeTruthy();
     expect(screen.getByText(/За пределами горизонта планирования · 4120 мин/)).toBeTruthy();
   });

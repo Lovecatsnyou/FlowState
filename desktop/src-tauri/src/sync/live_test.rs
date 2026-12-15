@@ -1,4 +1,5 @@
 use std::{
+    cell::Cell,
     env, fs,
     sync::Mutex,
     thread,
@@ -73,16 +74,26 @@ impl Device {
     }
 
     fn sync(&self) -> Result<(), SyncError> {
+        self.sync_counted().0
+    }
+
+    fn sync_counted(&self) -> (Result<(), SyncError>, usize) {
+        let refreshes = Cell::new(0);
         let scope = store::active(self.data.path(), None)
             .unwrap()
             .scope()
             .unwrap();
-        self.worker
+        let result = self
+            .worker
             .exchange_once(self.data.path(), &scope, |profile, force| {
+                if force {
+                    refreshes.set(refreshes.get() + 1);
+                }
                 self.auth.lock().unwrap().authorize_sync(profile, force)
             })
             .map(|_| ())
-            .map_err(|error| error.code)
+            .map_err(|error| error.code);
+        (result, refreshes.get())
     }
 
     fn records(&self) -> Vec<Task> {
@@ -163,9 +174,16 @@ fn exchanges_between_devices_with_a_real_supabase_gateway() {
                 1
             );
         }
+        let frozen = store::freeze_next(a.data.path(), &scope).unwrap().unwrap();
+        fs::write(faults.join("deny-next-push"), "").unwrap();
+        assert_eq!(a.sync_counted(), (Err(SyncError::AccessDenied), 0));
+        let retained = store::freeze_next(a.data.path(), &scope).unwrap().unwrap();
+        assert_eq!(retained.operation_id, frozen.operation_id);
+
         let marker = faults.join("drop-next-push");
         fs::write(&marker, "").unwrap();
-        assert_eq!(a.sync(), Err(SyncError::Network));
+        fs::write(faults.join("unauthorized-next-pull"), "").unwrap();
+        assert_eq!(a.sync_counted(), (Err(SyncError::Network), 1));
         assert!(!marker.exists());
         let lost = store::freeze_next(a.data.path(), &scope).unwrap().unwrap();
         assert_eq!(lost.entity_id, local.id);
@@ -177,6 +195,17 @@ fn exchanges_between_devices_with_a_real_supabase_gateway() {
     isolated.sync().unwrap();
     assert_eq!(b.title(&local.id).as_deref(), Some("Офлайн до входа"));
     assert!(isolated.title(&local.id).is_none());
+    // The local Web smoke test can create its fixture through Next.js before syncing.
+    if let Ok(web_title) = env::var("FLOWSTATE_SYNC_LIVE_WEB_TASK_TITLE") {
+        assert!(
+            a.records().iter().any(|row| row.title == web_title),
+            "the task created in local Web must reach Desktop SQLite"
+        );
+        assert!(
+            isolated.records().iter().all(|row| row.title != web_title),
+            "the other account must not receive the Web task"
+        );
+    }
     assert_eq!(
         store::active(b.data.path(), None).unwrap().status.pending,
         0,

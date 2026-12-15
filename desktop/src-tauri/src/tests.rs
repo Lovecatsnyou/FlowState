@@ -421,6 +421,8 @@ fn auth_commands_deny_remote_origins_and_reject_identity_injection() {
         "get_auth_status",
         "sign_in",
         "sign_up",
+        "request_password_recovery",
+        "reset_password_with_code",
         "refresh_auth_session",
         "link_guest_profile",
         "use_account_profile",
@@ -440,6 +442,17 @@ fn auth_commands_deny_remote_origins_and_reject_identity_injection() {
             "sign_in",
             json!({
                 "input": {"email":"student@example.test", "password":"placeholder", "supabaseUserId":"arbitrary"}
+            }),
+            false
+        ),
+        Err(json!({"code":"invalid_input"}))
+    );
+    assert_eq!(
+        invoke(
+            &window,
+            "reset_password_with_code",
+            json!({
+                "input": {"email":"student@example.test", "password":"placeholder", "code":"123456", "refreshToken":"unexpected"}
             }),
             false
         ),

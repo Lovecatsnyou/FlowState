@@ -54,6 +54,12 @@ class Gateway(BaseHTTPRequestHandler):
             return
         push = path.path.endswith("/flowstate_sync_push_v1")
         pull = path.path.endswith("/flowstate_sync_pull_v1")
+        if pull and consume("unauthorized-next-pull"):
+            self.send_error(401)
+            return
+        if push and consume("deny-next-push"):
+            self.send_error(403)
+            return
         if push and consume("throttle-next-push"):
             self.send_response(429)
             self.send_header("Retry-After", "2")

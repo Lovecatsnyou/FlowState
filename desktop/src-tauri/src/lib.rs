@@ -15,6 +15,8 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         commands::auth::get_auth_status,
         commands::auth::sign_in,
         commands::auth::sign_up,
+        commands::auth::request_password_recovery,
+        commands::auth::reset_password_with_code,
         commands::auth::refresh_auth_session,
         commands::auth::link_guest_profile,
         commands::auth::use_account_profile,

@@ -1,3 +1,4 @@
+import { parseDeadline } from "./planning/task-calendar";
 import { isTaskError, type TaskPriority, type TaskStatus, type TaskValidationField } from "./task";
 
 export const statusLabels: Record<TaskStatus, string> = {
@@ -11,7 +12,15 @@ export const taskPriorities: readonly TaskPriority[] = ["Низкий", "Сре�
 
 export function formatDeadline(date: string): string {
   const [year, month, day] = date.split("-");
-  return [day, month, year].join(".");
+  return [day, month, year].join("-");
+}
+
+export function parseDisplayedDate(value: string): string | null {
+  const match = /^(\d{2})[-./](\d{2})[-./](\d{4})$/.exec(value.trim());
+  if (!match) return null;
+  const [, day, month, year] = match;
+  const key = `${year}-${month}-${day}`;
+  return parseDeadline(key) ? key : null;
 }
 
 const validationMessages: Record<TaskValidationField, string> = {

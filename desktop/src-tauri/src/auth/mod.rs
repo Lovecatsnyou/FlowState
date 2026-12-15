@@ -27,6 +27,7 @@ pub(crate) enum AuthError {
     Configuration,
     InvalidInput,
     InvalidCredentials,
+    InvalidRecoveryCode,
     EmailUnconfirmed,
     AccountExists,
     RateLimited,
@@ -57,22 +58,41 @@ pub(crate) struct AuthInput {
 
 impl AuthInput {
     fn credentials(self) -> Result<Credentials, AuthError> {
-        let email = self.email.trim();
-        if email.len() > 254
-            || !email.split_once('@').is_some_and(|(local, domain)| {
-                !local.is_empty() && !domain.is_empty() && !domain.contains('@')
-            })
-            || email.chars().any(|c| c.is_whitespace() || c.is_control())
-            || self.password.is_empty()
-            || self.password.len() > 1024
-        {
+        if self.password.is_empty() || self.password.len() > 1024 {
             return Err(AuthError::InvalidInput);
         }
         Ok(Credentials {
-            email: email.to_owned(),
+            email: checked_email(&self.email)?.to_owned(),
             password: self.password,
         })
     }
+}
+
+fn checked_email(value: &str) -> Result<&str, AuthError> {
+    let email = value.trim();
+    if email.len() <= 254
+        && email.split_once('@').is_some_and(|(local, domain)| {
+            !local.is_empty() && !domain.is_empty() && !domain.contains('@')
+        })
+        && !email.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Ok(email);
+    }
+    Err(AuthError::InvalidInput)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RecoveryRequest {
+    email: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RecoveryInput {
+    email: String,
+    code: String,
+    password: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -150,7 +170,7 @@ impl Drop for Auth {
 
 enum PackagedCloud {
     Offline,
-    Test {
+    Embedded {
         url: &'static str,
         key: &'static str,
     },
@@ -160,11 +180,12 @@ enum PackagedCloud {
 fn packaged_configuration() -> PackagedCloud {
     match env!("FLOWSTATE_COMPILED_CLOUD_MODE") {
         "offline" => PackagedCloud::Offline,
-        "test" => PackagedCloud::Test {
+        "test" | "production" => PackagedCloud::Embedded {
             url: env!("FLOWSTATE_COMPILED_SUPABASE_URL"),
             key: env!("FLOWSTATE_COMPILED_SUPABASE_KEY"),
         },
-        _ => PackagedCloud::Developer,
+        "developer" => PackagedCloud::Developer,
+        _ => PackagedCloud::Offline,
     }
 }
 
@@ -190,7 +211,7 @@ impl Auth {
     pub(crate) fn new(path: PathBuf) -> Self {
         let (url, key) = match packaged_configuration() {
             PackagedCloud::Offline => (None, None),
-            PackagedCloud::Test { url, key } => (Some(url.into()), Some(key.into())),
+            PackagedCloud::Embedded { url, key } => (Some(url.into()), Some(key.into())),
             PackagedCloud::Developer => (
                 env::var("FLOWSTATE_SUPABASE_URL").ok(),
                 env::var("FLOWSTATE_SUPABASE_PUBLIC_KEY").ok(),
@@ -396,6 +417,32 @@ impl Auth {
         } else {
             self.storage_warning = true;
         }
+    }
+
+    pub(crate) fn request_recovery(&mut self, input: RecoveryRequest) -> Result<(), AuthError> {
+        let email = checked_email(&input.email)?;
+        self.online_context()?;
+        if self.session.is_some() {
+            return Err(AuthError::Busy);
+        }
+        self.endpoint()?.0.request_recovery(email)
+    }
+
+    pub(crate) fn reset_password(&mut self, input: RecoveryInput) -> Result<(), AuthError> {
+        let code = input.code.trim();
+        if !(6..=10).contains(&code.len()) || !code.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(AuthError::InvalidRecoveryCode);
+        }
+        let credentials = AuthInput {
+            email: input.email,
+            password: input.password,
+        }
+        .credentials()?;
+        self.online_context()?;
+        if self.session.is_some() {
+            return Err(AuthError::Busy);
+        }
+        self.endpoint()?.0.reset_password(credentials, code)
     }
 
     pub(crate) fn authenticate(

@@ -67,14 +67,7 @@ impl Endpoint {
                 .map_err(network_error)?;
             let delay = retry_after(response.headers());
             if !response.status().is_success() {
-                let code = match response.status().as_u16() {
-                    401 | 403 => SyncError::Authentication,
-                    404 => SyncError::Incompatible,
-                    408 => SyncError::Timeout,
-                    429 => SyncError::RateLimited,
-                    500..=599 => SyncError::Server,
-                    _ => SyncError::Protocol,
-                };
+                let code = status_error(response.status().as_u16());
                 return Err(Failure { code, delay });
             }
             if response
@@ -131,6 +124,18 @@ impl From<SyncError> for Failure {
     }
 }
 
+fn status_error(status: u16) -> SyncError {
+    match status {
+        401 => SyncError::Authentication,
+        403 => SyncError::AccessDenied,
+        404 => SyncError::Incompatible,
+        408 => SyncError::Timeout,
+        429 => SyncError::RateLimited,
+        500..=599 => SyncError::Server,
+        _ => SyncError::Protocol,
+    }
+}
+
 fn network_error(error: reqwest::Error) -> Failure {
     if error.is_timeout() {
         SyncError::Timeout
@@ -156,6 +161,13 @@ fn retry_after(headers: &header::HeaderMap) -> Option<Duration> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distinguishes_expired_sessions_from_server_access_denials() {
+        assert_eq!(status_error(401), SyncError::Authentication);
+        assert_eq!(status_error(403), SyncError::AccessDenied);
+        assert_eq!(status_error(404), SyncError::Incompatible);
+    }
 
     #[test]
     fn retry_after_handles_delta_seconds_and_http_dates() {

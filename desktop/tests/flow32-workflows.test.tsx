@@ -134,7 +134,7 @@ describe("Dashboard", () => {
     const create = within(screen.getByRole("dialog"));
     await user.type(create.getByLabelText("Название"), "Конспект");
     await user.type(create.getByLabelText("Предмет"), "История");
-    fireEvent.change(create.getByLabelText("Дедлайн"), { target: { value: today } });
+    fireEvent.change(create.getByLabelText("Дедлайн"), { target: { value: "05-12-2026" } });
     await user.click(create.getByRole("button", { name: "Создать задачу" }));
     await screen.findByRole("heading", { name: "Конспект" });
 
@@ -146,7 +146,7 @@ describe("Dashboard", () => {
     await user.click(screen.getByRole("button", { name: "Редактировать: Конспект" }));
     const edit = within(screen.getByRole("dialog"));
     fireEvent.change(edit.getByLabelText("Время (мин)"), { target: { value: "75" } });
-    fireEvent.change(edit.getByLabelText("Дедлайн"), { target: { value: tomorrow } });
+    fireEvent.change(edit.getByLabelText("Дедлайн"), { target: { value: "06-12-2026" } });
     await user.click(edit.getByRole("button", { name: "Сохранить изменения" }));
     await screen.findByText("75 мин");
     await navigate(user, "Главная");
@@ -168,7 +168,7 @@ describe("календарь и планировщик", () => {
     await navigate(user, "Календарь");
     const grid = await screen.findByRole("table", { name: "декабрь 2026" });
     expect(within(grid).getAllByRole("columnheader")[0].getAttribute("aria-label")).toBe("Понедельник");
-    const current = within(grid).getByRole("button", { name: /^05\.12\.2026/ });
+    const current = within(grid).getByRole("button", { name: /^05-12-2026/ });
     expect(current.getAttribute("aria-current")).toBe("date");
     expect(current.getAttribute("aria-pressed")).toBe("true");
     await user.click(screen.getByRole("button", { name: "Следующий месяц" }));
@@ -176,7 +176,7 @@ describe("календарь и планировщик", () => {
     await user.click(screen.getByRole("button", { name: "Предыдущий месяц" }));
     expect(screen.getByRole("table", { name: "декабрь 2026" })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Сегодня" }));
-    expect(screen.getByRole("heading", { name: /Выбранный день · 05\.12\.2026/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /Выбранный день · 05-12-2026/ })).toBeTruthy();
   });
 
   it("показывает дедлайн и части работы в разных календарных днях", async () => {
@@ -187,7 +187,7 @@ describe("календарь и планировщик", () => {
     expect(sessions.textContent).toContain("Курсовая60 мин");
     expect(screen.getByText("Дедлайнов на этот день нет.")).toBeTruthy();
 
-    await user.click(screen.getByRole("button", { name: /^06\.12\.2026 · Дедлайнов 1 · Учебных сессий 1/ }));
+    await user.click(screen.getByRole("button", { name: /^06-12-2026 · Дедлайнов 1 · Учебных сессий 1/ }));
     const deadlines = screen.getByRole("list", { name: "Задачи с дедлайном" });
     expect(within(deadlines).getByText("Курсовая")).toBeTruthy();
     expect(within(deadlines).getByText("Физика")).toBeTruthy();
@@ -200,7 +200,11 @@ describe("календарь и планировщик", () => {
     const user = await start([task("Дальний дедлайн", { deadline: "9999-12-31" })]);
     await navigate(user, "Календарь");
     await screen.findByRole("table");
-    await jumpTo(user, "9999-12-31");
+    await jumpTo(user, "31-02-2028");
+    expect(screen.getByRole("alert").textContent).toContain("ДД-ММ-ГГГГ");
+    await jumpTo(user, "29-02-2028");
+    expect(screen.getByRole("heading", { name: "Выбранный день · 29-02-2028" })).toBeTruthy();
+    await jumpTo(user, "31-12-9999");
     expect(screen.getByRole("table", { name: "декабрь 9999" })).toBeTruthy();
     expect((screen.getByRole("button", { name: "Следующий месяц" }) as HTMLButtonElement).disabled).toBe(true);
     expect(within(screen.getByRole("list", { name: "Задачи с дедлайном" })).getByText("Дальний дедлайн")).toBeTruthy();
@@ -216,15 +220,15 @@ describe("календарь и планировщик", () => {
     expect(within(week).getAllByText("План 1 из 1 мин")).toHaveLength(7);
     expect(screen.getByText(/За пределами горизонта планирования · 2147483281 мин/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Следующая неделя" }));
-    expect(within(week).getByText("12.12.2026")).toBeTruthy();
+    expect(within(week).getByText("12-12-2026")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Предыдущая неделя" }));
-    expect(within(week).getByText("05.12.2026")).toBeTruthy();
+    expect(within(week).getByText("05-12-2026")).toBeTruthy();
     const next = screen.getByRole("button", { name: "Следующая неделя" }) as HTMLButtonElement;
     for (let weekIndex = 0; weekIndex < 52; weekIndex += 1) fireEvent.click(next);
     expect(next.disabled).toBe(true);
     expect(week.children).toHaveLength(2);
-    expect(within(week).getByText("05.12.2027")).toBeTruthy();
-    expect(within(week).queryByText("06.12.2027")).toBeNull();
+    expect(within(week).getByText("05-12-2027")).toBeTruthy();
+    expect(within(week).queryByText("06-12-2027")).toBeNull();
   });
 
   it("при нулевой доступности сохраняет весь остаток и причину", async () => {

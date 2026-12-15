@@ -3,11 +3,12 @@ use std::{
     sync::{Mutex, TryLockError},
 };
 
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tauri::{AppHandle, Manager, Runtime, async_runtime::spawn_blocking};
 
 use crate::{
-    auth::{Auth, AuthError, AuthInput, AuthStatus, SyncAuthorization},
+    auth::{Auth, AuthError, AuthStatus, SyncAuthorization},
     commands::database_status::DatabaseState,
     sync::{Profile, SyncError},
 };
@@ -44,10 +45,10 @@ impl AuthState {
     }
 }
 
-async fn run<R: Runtime>(
+async fn run<R: Runtime, T: Send + 'static>(
     app: AppHandle<R>,
-    operation: impl FnOnce(&mut Auth) -> Result<AuthStatus, AuthError> + Send + 'static,
-) -> Result<AuthStatus, AuthError> {
+    operation: impl FnOnce(&mut Auth) -> Result<T, AuthError> + Send + 'static,
+) -> Result<T, AuthError> {
     let path = app
         .try_state::<DatabaseState>()
         .ok_or(AuthError::LocalProfile)?
@@ -64,7 +65,7 @@ async fn run<R: Runtime>(
     .map_err(|_| AuthError::LocalProfile)?
 }
 
-fn decode(input: Option<Value>) -> Result<AuthInput, AuthError> {
+fn decode<T: DeserializeOwned>(input: Option<Value>) -> Result<T, AuthError> {
     serde_json::from_value(input.ok_or(AuthError::InvalidInput)?)
         .map_err(|_| AuthError::InvalidInput)
 }
@@ -92,6 +93,24 @@ pub(crate) async fn sign_up<R: Runtime>(
 ) -> Result<AuthStatus, AuthError> {
     let input = decode(input)?;
     run(app, |auth| auth.authenticate(input, true)).await
+}
+
+#[tauri::command]
+pub(crate) async fn request_password_recovery<R: Runtime>(
+    app: AppHandle<R>,
+    input: Option<Value>,
+) -> Result<(), AuthError> {
+    let input = decode(input)?;
+    run(app, |auth| auth.request_recovery(input)).await
+}
+
+#[tauri::command]
+pub(crate) async fn reset_password_with_code<R: Runtime>(
+    app: AppHandle<R>,
+    input: Option<Value>,
+) -> Result<(), AuthError> {
+    let input = decode(input)?;
+    run(app, |auth| auth.reset_password(input)).await
 }
 
 #[tauri::command]

@@ -15,6 +15,7 @@ on:
   push:
     branches:
       - develop/desktop
+      - feature/FLOW-41-closed-beta-build
     paths:
       - 'desktop/**'
       - 'lib/**'
@@ -50,11 +51,12 @@ concurrency:
 
 jobs:
   check-production-request:
-    if: (github.event_name == 'workflow_dispatch' && inputs.cloud_mode == 'production') || (github.event_name == 'push' && github.ref == 'refs/tags/desktop-v1.0.0-rc.3')
+    if: (github.event_name == 'workflow_dispatch' && inputs.cloud_mode == 'production') || (github.event_name == 'push' && (github.ref == 'refs/tags/desktop-v1.0.0-rc.3' || github.ref == 'refs/heads/feature/FLOW-41-closed-beta-build'))
     runs-on: ubuntu-22.04
     timeout-minutes: 2
     env:
       CONFIRM_PRODUCTION: ${{ inputs.confirm_production }}
+      BETA_SOURCE_SHA: 8f26f9de3cf1c39e40fc233177854494bee20caa
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -63,7 +65,11 @@ jobs:
       - name: Require explicit request from the trusted branch
         shell: bash
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/feature/FLOW-41-closed-beta-build ]]; then
+            test "$GITHUB_EVENT_NAME" = push
+            git merge-base --is-ancestor "$BETA_SOURCE_SHA" origin/develop/desktop
+            git diff --exit-code "$BETA_SOURCE_SHA" HEAD -- . ':(exclude).github/workflows/desktop-build.yml'
+          elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
             test "$GITHUB_REF" = refs/tags/desktop-v1.0.0-rc.3
             version=$(node -p 'require("./desktop/package.json").version')
             test "$GITHUB_REF_NAME" = "desktop-v$version"
@@ -74,7 +80,7 @@ jobs:
           fi
 
   package:
-    if: github.ref != 'refs/tags/desktop-v1.0.0-rc.3' && (github.event_name != 'workflow_dispatch' || inputs.cloud_mode != 'production')
+    if: github.ref != 'refs/tags/desktop-v1.0.0-rc.3' && github.ref != 'refs/heads/feature/FLOW-41-closed-beta-build' && (github.event_name != 'workflow_dispatch' || inputs.cloud_mode != 'production')
     name: Packages / ${{ matrix.os }} ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     env:
@@ -122,6 +128,7 @@ jobs:
 
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          ref: ${{ env.BETA_SOURCE_SHA || github.sha }}
           persist-credentials: false
 
       - uses: ./.github/actions/desktop-setup
@@ -187,10 +194,16 @@ jobs:
       - name: Stage packages and calculate SHA-256 checksums
         id: artifact
         working-directory: desktop
+        shell: bash
         env:
           TARGET: ${{ matrix.target }}
           FLOWSTATE_PACKAGED_CLOUD_MODE: ${{ env.PACKAGED_CLOUD_MODE }}
-        run: node scripts/collect-bundles.mjs
+        run: |
+          if [[ -n "${BETA_SOURCE_SHA:-}" ]]; then
+            test "$(git rev-parse HEAD)" = "$BETA_SOURCE_SHA"
+            export GITHUB_SHA="$BETA_SOURCE_SHA"
+          fi
+          node scripts/collect-bundles.mjs
 
       - name: Test RPM installation, upgrade and removal on Fedora
         if: runner.os == 'Linux'
@@ -235,7 +248,77 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$bundle_root/FlowState.app"
           codesign --display --verbose=4 "$bundle_root/FlowState.app"
 
+      - name: Ensure GnuPG is available on Windows for the closed beta
+        if: env.BETA_SOURCE_SHA != '' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command gpg -ErrorAction SilentlyContinue)) {
+            choco install gnupg --no-progress -y
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $locations = @("${env:ProgramFiles(x86)}\GnuPG\bin", "$env:ProgramFiles\GnuPG\bin")
+            foreach ($location in $locations) {
+              if (Test-Path "$location\gpg.exe") {
+                Add-Content -Path $env:GITHUB_PATH -Value $location
+                break
+              }
+            }
+          }
+
+      - name: Ensure GnuPG is available on Linux and macOS for the closed beta
+        if: env.BETA_SOURCE_SHA != '' && runner.os != 'Windows'
+        shell: bash
+        run: |
+          if command -v gpg >/dev/null; then exit 0; fi
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends gnupg
+          else
+            brew install gnupg
+          fi
+
+      - name: Encrypt beta packages before uploading to the public repository
+        if: env.BETA_SOURCE_SHA != ''
+        id: sealed
+        shell: bash
+        env:
+          PACKAGE_DIR: ${{ steps.artifact.outputs.path }}
+          PACKAGE_NAME: ${{ steps.artifact.outputs.name }}
+          BETA_PASSPHRASE: ${{ secrets.FLOWSTATE_BETA_ARTIFACT_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          test "${#BETA_PASSPHRASE}" -ge 32
+          runner_temp="$RUNNER_TEMP"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            runner_temp=$(cygpath -u "$runner_temp")
+            PACKAGE_DIR=$(cygpath -u "$PACKAGE_DIR")
+          fi
+          (cd "$PACKAGE_DIR" && sha256sum --check SHA256SUMS)
+          directory=$(mktemp -d "$runner_temp/desktop-beta.XXXXXXXX")
+          gpg_home=$(mktemp -d "$runner_temp/desktop-gpg.XXXXXXXX")
+          chmod 700 "$gpg_home"
+          archive="$directory/$PACKAGE_NAME.tar.gpg"
+          raw="$gpg_home/packages.tar"
+          trap 'rm -f -- "$raw"' EXIT
+          tar -cf "$raw" -C "$PACKAGE_DIR" .
+          printf '%s\n' "$BETA_PASSPHRASE" | gpg --homedir "$gpg_home" --batch --no-tty \
+            --pinentry-mode loopback --passphrase-fd 0 --no-symkey-cache \
+            --symmetric --cipher-algo AES256 --compress-algo none --output "$archive" "$raw"
+          (cd "$directory" && sha256sum "$(basename "$archive")" > SHA256SUMS)
+          if [[ "$RUNNER_OS" == Windows ]]; then directory=$(cygpath -m "$directory"); fi
+          echo "path=$directory" >> "$GITHUB_OUTPUT"
+
+      - name: Upload encrypted beta packages
+        if: env.BETA_SOURCE_SHA != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.artifact.outputs.name }}-encrypted
+          path: ${{ steps.sealed.outputs.path }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
       - name: Upload packages for internal testing
+        if: env.BETA_SOURCE_SHA == ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.artifact.outputs.name }}
@@ -300,4 +383,5 @@ jobs:
     environment: desktop-production
     env:
       PACKAGED_CLOUD_MODE: production
+      BETA_SOURCE_SHA: ${{ github.ref == 'refs/heads/feature/FLOW-41-closed-beta-build' && '8f26f9de3cf1c39e40fc233177854494bee20caa' || '' }}
     steps: *package_steps
